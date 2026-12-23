@@ -22,8 +22,9 @@ OOGS is part of the One Off Computer System (OOCS): the repository `oocs` holds 
 
 **Status:** G1, the core (oogs issue 3): `gs_init` and the caps, the display (modes, front and back buffers and the
 flip, palettes and fades, the two layers), surfaces locked through the aperture, rectangles moved through it, input
-(a state area and events) and the frame clock, on today's OODOS 2 (2.12 or later) and the OO-2's card. Not yet: draw
-lists, sprites, tiles and text (G2, oogs issue 4), DMA transfers (G3), sound (G4), the games' renderers (G5, G6) and
+(a state area and events) and the frame clock, on today's OODOS 2 (2.12 or later) and the OO-2's card; G2, drawing (oogs issue 4): draw lists of fills,
+copies, blits, lines and text, sprites with banks and animation, tile layers with a scrolled world, and fonts. Not
+yet: DMA transfers (G3), sound (G4), the games' renderers (G5, G6) and
 assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
 the work is on the OOCS project board on Gitea.
 
@@ -37,7 +38,7 @@ make OODOS=<an oodos checkout>      # build/oogs.lib; oocc 1.11.0 built once and
 cl65 -t oodos -O -I include -o GAME.816 game.c build/oogs.lib
 ```
 
-A program includes `<gs.h>` alone. The frame loop:
+A program includes `<gs.h>`, and `<gs/gsl.h>` and `<gs/gsp.h>` for drawing. The frame loop:
 
 ```c
 struct gs_caps caps = { sizeof caps };
@@ -49,13 +50,15 @@ gsd_buffers(2, 0, 0, GS_I8);               /* front and back */
 while (!quit) {
     gsi_poll(&in);                          /* the keys held, the mouse */
     update_game(&in);
-    draw_world(gsd_back());                 /* gss_lock it, draw, or gst_upload from memory */
+    gsl_begin(gsd_back());                  /* a draw list into the back buffer */
+    draw_world();                           /* gsl_fill, gsl_keyed, gsl_text ... */
+    gsl_submit(GSL_WAIT);
     gsd_flip();                             /* at the vertical blank */
 }
 gs_shutdown();
 ```
 
-[docs/reference.md](docs/reference.md) is the programmer's reference: every call, its records and errors, and what
+[docs/reference.md](docs/reference.md) and [docs/drawing.md](docs/drawing.md) are the programmer's reference: every call, its records and errors, and what
 today's OODOS sets the limits of (the flip waits for the blank in the call until OODOS has vertical blank events; the
 input area is GS's own, up to date at each poll). The tests run on the emulated OO-2 under OODOS
 ([test/README.md](test/README.md)); [CHANGELOG.md](CHANGELOG.md) says what each step added.

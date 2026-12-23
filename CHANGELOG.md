@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **G2, drawing** (oogs#4), on G1's display and surfaces, every call by OOCC's calling convention:
+  - **draw lists** (`gsl_`): fills, outlines, lines, copies, blits (AND, OR, XOR, a see-through key, 1-bit pictures
+    expanded to colours) and text queued in the card's own command form and sent at once; fills, copies and blits
+    clipped by GS, so pictures may hang off any edge; the first error kept for the submit; GS's own list or the
+    program's, sent and gone on with when full, or kept to send again; one `VID_DRAW` a command until OODOS's
+    batched draw call, for which the hardware layer keeps an empty entry;
+  - **sprites** (`gsp_`): a shadow of the card's 64 sent in one call at the flip, banks of images loaded through the
+    aperture, flips, depths, palette offsets, and animations moved on by frames;
+  - **tiles** (`gsp_`): a tile layer with GS's map, and a world of any size in the program's memory, the rows and
+    columns that come into view put into the card's map as it scrolls;
+  - **fonts and text:** installed fonts opened by family and cell or by path, text of any length in them or the
+    console's.
+
 - **G1, the core** (oogs#3): OOGS's first code, a static library (`build/oogs.lib`) built by OOCC 1.11.0 or later,
   every call by OOCC's calling convention:
   - **the core:** `gs_init` with the caps record (OODOS's versions, the video card's firmware, features, memory and

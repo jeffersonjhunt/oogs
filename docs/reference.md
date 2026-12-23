@@ -2,7 +2,8 @@
 
 OOGS ("GS") is a static library a program links: `build/oogs.lib`, with the headers in `include/`. A program includes
 `<gs.h>` alone, which brings the modules' headers. This reference covers G1: the core (`gs_`), the display (`gsd_`),
-surfaces (`gss_`), transfers (`gst_`), and input and timing (`gsi_`). The headers say the same of each call, beside
+surfaces (`gss_`), transfers (`gst_`), and input and timing (`gsi_`); [drawing.md](drawing.md) covers G2: draw lists
+(`gsl_`) and sprites, tiles and fonts (`gsp_`). The headers say the same of each call, beside
 its declaration; where the two differ, that is a fault to fix.
 
 - [Building a program with GS](#building-a-program-with-gs)
