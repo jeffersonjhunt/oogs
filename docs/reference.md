@@ -173,7 +173,7 @@ with one buffer); 0 without buffers. They change at each flip: ask after it.
 
 ### gsd_flip
 
-`unsigned gsd_flip(void)`: the back buffer unlocked (every lock), the pace waited for (`gsi_pace`), the buffer named
+`unsigned gsd_flip(void)`: the back buffer unlocked (every lock) and taken out of the aperture, the pace waited for (`gsi_pace`), the buffer named
 as layer 0's surface (`VID_LAYER`), which the card takes at the next vertical blank, and `gsd_interval`'s blanks waited
 for (the card's VSYNC); then the buffers turn and the frame counter counts one. With one buffer, only the waits.
 
@@ -335,6 +335,12 @@ they allow, and this is where it will change, without a change to GS's calls:
   (the card's VSYNC), and the frame counter counts flips, not blanks.
 - **The input area is GS's, up to date at the poll.** OODOS 2 has no event area for a program. GS's is filled at
   `gsi_poll`, not as each event comes; after events lost to a full queue, the keys held come back with their repeats.
+- **The aperture holds one screen-sized frame.** It is 512 KB, and the console keeps some of it. A 640 x 480 I8 buffer
+  (300 KB) is locked one at a time: `gsd_flip` takes the back buffer out of the aperture before it shows it, since
+  the card keeps a shown surface's aperture room until its layer lets it go, and the next back buffer needs that
+  room. An 800 x 600 I8 buffer (480,000 bytes) doesn't fit beside the console's part, so `gss_lock` refuses it
+  (`GS_E_APERTURE`): draw it by the card's commands (G2) or by DMA (G3). The same holds for any surface shown on a
+  layer: GS can't make room by unmapping it while it is shown.
 - **Transfers go through the aperture.** OODOS 2.14's `VID_WRITE` and `VID_READ` (DMA) are there (`GSC_RECT`); GS
   uses them from G3.
 - **Fades are 12-bit.** Until the card's 24-bit palette (V7).

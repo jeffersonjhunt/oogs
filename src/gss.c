@@ -124,7 +124,7 @@ void gs__surf_unmapped_all(void)
     }
 }
 
-static void unmap(gss_surface *s)
+void gs__surf_unmap(gss_surface *s)
 {
     gs__hw->unmap(s->handle);   /* (E_BADARG if the card took it back already: unmapped either way) */
     s->flags &= (uint16_t)~GSS_MAPPED;
@@ -161,7 +161,7 @@ unsigned gss_lock(gss_surface *s, void **addr)
         return GS_E_STATE;
     if (!s->locks) {
         while ((e = gs__hw->map(s->handle, &a)) == GS_E_APERTURE && (o = oldest(s)) != 0)
-            unmap(o);
+            gs__surf_unmap(o);
         if (e)
             return e;
         s->addr = (void *)a;
@@ -216,6 +216,6 @@ unsigned gss_unmap_all(void)
         return GS_E_INIT;
     for (i = 0; i < NSURF; ++i)
         if (tab[i].handle && (tab[i].flags & GSS_MAPPED) && !tab[i].locks)
-            unmap(&tab[i]);
+            gs__surf_unmap(&tab[i]);
     return GS_OK;
 }

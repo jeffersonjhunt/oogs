@@ -16,9 +16,10 @@
  *                 mapped), B locked (A unmapped to make room), A locked while B is (GS_E_APERTURE); B's handle said; a
  *                 pattern uploaded to rows 100-105 (row 102 crosses a bank) and downloaded again, and a rectangle
  *                 read at a pitch, each compared; "locked" and a key while the test reads the card's memory; closed
- *   GST modes     800 x 600, two buffers, a 16 x 16 block of entry 2 at its bottom right, the flip ("big", a key);
- *                 640 x 480 (the buffers freed by the change), two again, a block of entry 3 at that bottom right
- *                 ("small", a key); then closed
+ *   GST modes     800 x 600, two buffers, their count and the front's handle said ("big", a key; a frame of 480,000
+ *                 bytes doesn't fit the aperture beside the console's, so nothing is drawn into it here); 640 x 480
+ *                 (the buffers freed by the change), two again, a block of entry 3 at that bottom right ("small", a
+ *                 key); then closed
  *   GST wide      320 x 200 I8 buffers: on a card with WIDE256 and BANK, bitmap 256 WIDE, each buffer in a bank: its
  *                 config, size, bank and place said; rows 0-199 of the back written by a pointer's own sums (entry 1
  *                 at x 0, 2 at 160, 3 at 319), the flip ("wide", a key); on a card without, gsd_buffers's error
@@ -328,10 +329,14 @@ static void lock(void)
 
 static void modes(void)
 {
+    struct gsd_screen s;
+
     start();
     screen(800, 600, 2);
-    block(gsd_back(), 800 - 16, 600 - 16, 16, 16, 2);
-    check("flip", gsd_flip());
+    s.len = sizeof s;
+    check("info", gsd_info(&s));
+    sayn("big buffers", s.buffers);
+    sayn("big front", gsd_front()->handle);
     wait_key("big");
     check("mode", gsd_mode(640, 480));
     sayn("freed", gsd_back() == 0);

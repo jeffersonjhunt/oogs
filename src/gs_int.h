@@ -99,6 +99,7 @@ unsigned gs__surf_alloc(unsigned w, unsigned h, unsigned format, unsigned flags,
 void gs__surf_free_frames(void);        /* gsd_close's: the frame buffers */
 void gs__surf_free_all(void);           /* gs_shutdown's: every one */
 void gs__surf_unmapped_all(void);       /* VID_CLOSE unmapped them all */
+void gs__surf_unmap(gss_surface *s);    /* one out of the aperture */
 
 /* gsd.c: the display. */
 extern uint8_t gs__held;

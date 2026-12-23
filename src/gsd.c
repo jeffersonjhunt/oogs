@@ -305,6 +305,10 @@ unsigned gsd_flip(void)
     b = buf[back];
     while (b->locks)
         gss_unlock(b);
+    /* Out of the aperture before it is shown: the card keeps a shown surface's aperture room until the layer lets
+     * it go, so a buffer shown from there would leave the next back buffer no room to be locked into. */
+    if (nbuf > 1 && (b->flags & GSS_MAPPED))
+        gs__surf_unmap(b);
     gs__pace_wait();
     if (nbuf > 1) {
         shadow[0].map = b->handle;

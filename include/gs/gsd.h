@@ -103,10 +103,12 @@ unsigned gsd_buffers(unsigned count, unsigned width, unsigned height, unsigned f
 gss_surface *gsd_front(void);
 gss_surface *gsd_back(void);
 
-/* Show the back buffer: it is unlocked (every lock), named as layer 0's surface, which the card takes at the next
- * vertical blank, and the call waits for that blank and for gsd_interval's and gsi_pace's, then returns with the
- * buffers turned: the one shown is the front, the next to draw into the back. With one buffer, only the waits. The
- * frame counter (gsi_frame) counts each flip. Errors: GS_E_STATE (no buffers), OODOS's. */
+/* Show the back buffer: it is unlocked (every lock) and taken out of the aperture (the card keeps a shown
+ * surface's room there until the layer lets it go, which the next back buffer needs), named as layer 0's surface,
+ * which the card takes at the next vertical blank, and the call waits for that blank and for gsd_interval's and
+ * gsi_pace's, then returns with the buffers turned: the one shown is the front, the next to draw into the back.
+ * With one buffer, only the waits. The frame counter (gsi_frame) counts each flip. Errors: GS_E_STATE (no
+ * buffers), OODOS's. */
 unsigned gsd_flip(void);
 
 /* Each frame shown for at least `n` vertical blanks (1 by default: as fast as the screen); 0 doesn't wait for the

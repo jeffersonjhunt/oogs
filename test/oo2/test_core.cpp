@@ -33,8 +33,8 @@ namespace
     // gst.c's colours, entries 1-4, and entry 0 (the console's black, the cleared buffers' colour).
     constexpr uint16_t BLACK = 0x0000, RED = 0x0F00, GREEN = 0x00F0, BLUE = 0x000F, YELLOW = 0x0FF0;
     // GS's errors (gs.h).
-    constexpr long E_BADARG = 2, E_APERTURE = 25, GS_E_VERSION = 128, GS_E_INIT = 129, GS_E_STATE = 130,
-                   GS_E_NOMODE = 131, GS_E_FORMAT = 132;
+    constexpr long GSERR_BADARG = 2, GSERR_APERTURE = 25, GSERR_VERSION = 128, GSERR_INIT = 129, GSERR_STATE = 130,
+                   GSERR_NOMODE = 131, GSERR_FORMAT = 132;
     // USB HID usages.
     constexpr uint8_t KEY_A = 0x04, ENTER = 0x28, ESCAPE = 0x29;
 
@@ -72,17 +72,18 @@ namespace
         }
         unsigned peek16(uint16_t at) const { return card().peek(at) | card().peek(at + 1) << 8; }
 
-        /// The number GST said after "gst: WHAT " (its first time), or -1 if it said none.
+        /// The number GST said after "gst: WHAT " (the first such line with a number there), or -1 if it said none.
         long value(const std::string &what) const
         {
             const std::string key = "gst: " + what + " ";
-            const size_t at = out.find(key);
-            if (at == std::string::npos)
+            for (size_t at = out.find(key); at != std::string::npos; at = out.find(key, at + 1))
             {
-                std::printf("  no \"%s\" in:\n%s\n", key.c_str(), out.c_str());
-                return -1;
+                const char c = at + key.size() < out.size() ? out[at + key.size()] : 0;
+                if ((c >= '0' && c <= '9') || c == '-')
+                    return std::stol(out.substr(at + key.size()));
             }
-            return std::stol(out.substr(at + key.size()));
+            std::printf("  no \"%s\" and a number in:\n%s\n", key.c_str(), out.c_str());
+            return -1;
         }
         /// GST said `line`, whole.
         bool has(const std::string &line) const
@@ -110,6 +111,8 @@ namespace
             REQUIRE(until("gst: " + next + "\r\n"));
             REQUIRE(shown_frame(*this));
         }
+        /// A key, for GST's last step: then closed().
+        void key() { REQUIRE(rig.type_usb("X")); }
         /// GST ran `line` to `last` said, the screen as drawn.
         void run(const std::string &line, const std::string &last)
         {
@@ -140,7 +143,7 @@ TEST(gs_init_reads_the_caps_from_the_cards_and_fills_as_much_as_the_record_has_r
     Gs m;
     command(m, "GST caps");
     m.closed();
-    CHECK(m.value("version refused") == GS_E_VERSION);
+    CHECK(m.value("version refused") == GSERR_VERSION);
     CHECK(m.value("len") == 34);
     CHECK(m.value("version") == 1);
     CHECK(m.value("os") == (OODOS_OS_MAJOR << 8 | OODOS_OS_MINOR));
@@ -171,7 +174,7 @@ TEST(gs_init_reads_the_caps_from_the_cards_and_fills_as_much_as_the_record_has_r
     CHECK(!!(flags & 0x0200) == (OS_IFACE_IN >= 4));
     CHECK(!(flags & 0x0800)); // no vertical blank events yet
     CHECK(m.value("same") == 1);
-    CHECK(m.value("again") == GS_E_INIT);
+    CHECK(m.value("again") == GSERR_INIT);
     CHECK(m.value("small") == 4);
     CHECK(m.value("small version") == 1);
     CHECK(m.value("small untouched") == 1);
@@ -182,12 +185,12 @@ TEST(the_calls_refuse_what_they_should)
     Gs m;
     command(m, "GST checks");
     m.closed();
-    CHECK(m.value("buffers") == GS_E_STATE);
-    CHECK(m.value("nomode") == GS_E_NOMODE);
-    CHECK(m.value("format") == GS_E_FORMAT);
-    CHECK(m.value("edge") == E_BADARG);
-    CHECK(m.value("unlock") == GS_E_STATE);
-    CHECK(m.value("free frame") == GS_E_STATE);
+    CHECK(m.value("buffers") == GSERR_STATE);
+    CHECK(m.value("nomode") == GSERR_NOMODE);
+    CHECK(m.value("format") == GSERR_FORMAT);
+    CHECK(m.value("edge") == GSERR_BADARG);
+    CHECK(m.value("unlock") == GSERR_STATE);
+    CHECK(m.value("free frame") == GSERR_STATE);
     CHECK(m.value("init again") == 0);
 }
 
@@ -215,7 +218,7 @@ TEST(two_buffers_flip_the_back_onto_the_screen_and_turn)
     CHECK(m.peek16(0x11) == static_cast<unsigned>(front));
     CHECK(m.pixel(310, 210, GREEN));
     CHECK(m.pixel(110, 60, BLACK)); // the first buffer, cleared, has only the green
-    m.key_then("closed");
+    m.key();
     m.closed();
 }
 
@@ -231,10 +234,10 @@ TEST(the_palette_set_from_24_bits_read_back_and_faded)
 
     m.key_then("palette24");
     CHECK(m.pixel(105, 55, 0x0888)); // 128 of 255 is 8 of 15
-    CHECK(m.value("palget") == 0x0888);
-    CHECK(m.value("palget rest") == 1);
 
     m.key_then("fade half");
+    CHECK(m.value("palget") == 0x0888); // (said after the key)
+    CHECK(m.value("palget rest") == 1);
     CHECK(m.pixel(105, 55, 0x0800)); // 15 half way to 0, rounded: 8
     CHECK(m.pixel(185, 55, 0x0080));
     CHECK(m.pixel(265, 55, 0x0008));
@@ -252,7 +255,7 @@ TEST(the_palette_set_from_24_bits_read_back_and_faded)
     CHECK(m.pixel(203, 305, BLACK));
     m.key_then("hidden");
     CHECK(m.pixel(195, 305, BLACK));
-    m.key_then("closed");
+    m.key();
     m.closed();
 }
 
@@ -263,13 +266,15 @@ TEST(a_mode_change_frees_the_buffers_and_both_modes_draw)
     m.run("modes", "big");
     CHECK(m.rig.session().video_width() == 800);
     CHECK(m.rig.session().video_height() == 600);
-    CHECK(m.pixel(790, 590, GREEN));
-    CHECK(m.pixel(700, 500, BLACK));
+    CHECK(m.value("big buffers") == 2);
+    CHECK(m.peek16(0x11) == static_cast<unsigned>(m.value("big front"))); // layer 0 shows the front buffer
+    CHECK(m.pixel(790, 590, BLACK)); // cleared, the whole 800 x 600
     m.key_then("small");
     CHECK(m.value("freed") == 1);
     CHECK(m.rig.session().video_width() == 640);
     CHECK(m.pixel(630, 470, BLUE));
-    m.key_then("closed");
+    CHECK(m.pixel(600, 470, BLACK));
+    m.key();
     m.closed();
 }
 
@@ -280,7 +285,7 @@ TEST(a_320_by_200_frame_is_bitmap_256_wide_in_a_bank_and_refused_on_a_card_witho
         Gs m;
         command(m, "GST wide");
         m.closed();
-        CHECK(m.value("wide refused") == GS_E_FORMAT);
+        CHECK(m.value("wide refused") == GSERR_FORMAT);
     }
     REQUIRE(std::filesystem::exists(KIT_15 + "/MANIFEST"));
     Gs m(KIT_15);
@@ -300,7 +305,7 @@ TEST(a_320_by_200_frame_is_bitmap_256_wide_in_a_bank_and_refused_on_a_card_witho
         CHECK(m.pixel(639, y + 1, BLUE));
     }
     CHECK(m.pixel(0, 400, BLACK)); // rows 200-239, cleared
-    m.key_then("closed");
+    m.key();
     m.closed();
     command(m, "GST caps");
     m.closed();
@@ -320,7 +325,7 @@ TEST(gs_makes_aperture_room_by_unmapping_and_moves_rows_across_a_bank)
     CHECK(m.value("a locked") == 1);
     CHECK(m.value("a kept") == 1);
     CHECK(m.value("a unmapped") == 1);
-    CHECK(m.value("lock a with b") == E_APERTURE);
+    CHECK(m.value("lock a with b") == GSERR_APERTURE);
     CHECK(m.value("pitch") == 640);
     CHECK(m.value("rows same") == 1);
     CHECK(m.value("pitch same") == 1);
@@ -335,7 +340,7 @@ TEST(gs_makes_aperture_room_by_unmapping_and_moves_rows_across_a_bank)
     const std::vector<uint8_t> row99 = m.card().handle_read(static_cast<uint16_t>(b), 99 * 640, 640);
     REQUIRE(row99.size() == 640);
     CHECK(std::count(row99.begin(), row99.end(), 0) == 640); // the row before, untouched
-    m.key_then("closed");
+    m.key();
     m.closed();
 }
 
@@ -370,8 +375,11 @@ TEST(input_gives_events_and_keeps_the_keys_held_and_the_mouse_in_its_area)
     CHECK(m.has("at 325 237 1"));
     REQUIRE(m.rig.usb_key(ENTER, false));
 
-    m.rig.session().usb()->mouse_move(-100, -100); // past the screen's corner: kept at 0, 0
-    REQUIRE(m.until("gst: mouse 900 900 1\r\n"));
+    for (size_t i = 1; i <= 3; ++i) // past the screen's corner: kept at 0, 0
+    {
+        m.rig.session().usb()->mouse_move(-127, -127);
+        REQUIRE(run_until(m, [&] { return count(m.out, "gst: mouse 873 873 1\r\n") >= i; }, 15000));
+    }
     REQUIRE(m.rig.usb_key(ENTER, true));
     REQUIRE(ats(3));
     CHECK(m.has("at 0 0 1"));
@@ -397,4 +405,10 @@ TEST(a_paced_flip_keeps_the_frame_rate_and_the_frames_are_counted)
         total += std::stol(m.out.substr(at + 10));
     std::printf("  eight paced flips took %ld ms\n", total);
     CHECK(total >= 8 * 1000 / 35 - 17);
+}
+
+int main()
+{
+    std::printf("the test API %s, kit %s\n", ooe::test_api::version_string().c_str(), KIT.c_str());
+    return oodos_test::run_all();
 }
