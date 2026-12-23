@@ -43,6 +43,7 @@ struct gsd_screen {
 
 /* A layer's settings, as OODOS's VID_LAYER takes them. `which` says what a call changes; the rest is ignored. */
 struct gsd_layer {
+    uint16_t len;      /* in: the record's bytes (sizeof); a field past it is left as it was, its `which` bit dropped */
     uint16_t which;    /* GSD_W_ below */
     uint16_t on;       /* 1 shown, 0 not */
     uint16_t config;   /* the card's CONFIG byte: a type (GSD_TEXT80 ... GSD_DIRECT640) and the GSD_CF_ bits */
@@ -131,8 +132,10 @@ unsigned gsd_palette_get(unsigned first, unsigned count, uint16_t *rgb);
  * with the level rising; `from` and `to` are the program's, and the card's palette changes. */
 unsigned gsd_fade(unsigned first, unsigned count, const uint16_t *from, const uint16_t *to, unsigned level);
 
-/* A layer, 0 or 1, set as `l->which` says. Layer 0 is the frame buffers' while there are buffers: a program changes
- * its scroll or palette offset, and its map only to show its own surface (gsd_flip names the back buffer again). */
+/* A layer, 0 or 1, set as `l->which` says (`l->len` set first). Layer 0 is the frame buffers' while there are
+ * buffers: a program changes its scroll or palette offset, and its map only to show its own surface (gsd_flip names
+ * the back buffer again). When the buffers are freed (gsd_mode, gsd_buffers, gsd_close, gs_shutdown) layer 0 is
+ * turned off and names nothing first. Errors: GS_E_BADARG (a layer past 1, l->len under 4), GS_E_STATE, OODOS's. */
 unsigned gsd_layer(unsigned layer, const struct gsd_layer *l);
 /* Shortcuts: a layer's scroll, and shown or not. */
 unsigned gsd_scroll(unsigned layer, unsigned hscroll, unsigned vscroll);

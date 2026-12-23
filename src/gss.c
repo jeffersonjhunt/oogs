@@ -69,10 +69,16 @@ unsigned gss_alloc(unsigned width, unsigned height, unsigned format, unsigned fl
     return gs__surf_alloc(width, height, format, flags, out);
 }
 
-static unsigned free_one(gss_surface *s)
+/* The record cleared, the surface freed first when `card` (else OODOS frees it at the program's end); the freed hook
+ * told before, while the record is whole. */
+static unsigned free_one(gss_surface *s, unsigned card)
 {
-    unsigned e = gs__hw->free(s->handle);
+    unsigned e = GS_OK;
 
+    if (gs__hooks.freed)
+        gs__hooks.freed(s);
+    if (card)
+        e = gs__hw->free(s->handle);
     s->handle = 0;
     s->flags = 0;
     s->locks = 0;
@@ -88,7 +94,7 @@ unsigned gss_free(gss_surface *s)
         return GS_E_BADARG;
     if ((s->flags & GSS_FRAME) || !gs__held)
         return GS_E_STATE;
-    return free_one(s);
+    return free_one(s, 1);
 }
 
 void gs__surf_free_frames(void)
@@ -97,20 +103,27 @@ void gs__surf_free_frames(void)
 
     for (i = 0; i < NSURF; ++i)
         if (tab[i].handle && (tab[i].flags & GSS_FRAME))
-            free_one(&tab[i]);
+            free_one(&tab[i], 1);
 }
 
+/* Every surface freed. OODOS frees a surface only for the program holding the display: without it (after
+ * gsd_close), GS takes it back for the moment, in the mode shown, and gives it back after. If another program holds
+ * it, GS forgets the surfaces, and OODOS frees them at the program's end. */
 void gs__surf_free_all(void)
 {
-    unsigned i;
+    unsigned i, card = gs__held, opened = 0;
 
+    for (i = 0; i < NSURF && !tab[i].handle; ++i)
+        ;
+    if (i == NSURF)
+        return;
+    if (!card && !gs__hw->open(GS__VSM_CURRENT))
+        card = opened = 1;
     for (i = 0; i < NSURF; ++i)
-        if (tab[i].handle) {
-            if (gs__held)
-                free_one(&tab[i]);
-            else
-                tab[i].handle = 0; /* (OODOS frees it at the program's end; GS forgets it) */
-        }
+        if (tab[i].handle)
+            free_one(&tab[i], card);
+    if (opened)
+        gs__hw->close();
 }
 
 void gs__surf_unmapped_all(void)

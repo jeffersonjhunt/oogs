@@ -30,3 +30,7 @@
   - **input and timing:** the keys held and the mouse in a state area read by plain loads, brought up to date at each
     poll, and the events kept for `gsi_event`; waiting asleep for input; the millisecond clock, the frame counter and
     frame pacing.
+  - **after review:** `struct gsd_layer` starts with `len`, as GS's other records; `gs_init` needs OODOS 2.12's
+    video interface 4 with a video card (`GS_E_UNSUPP` before it); layer 0 is emptied before the frame buffers are
+    freed; `gs_shutdown` frees the surfaces left after `gsd_close`; a keyboard or mouse unplugged clears what it
+    held; `gsi_pace` before `gs_init` is `GS_E_INIT`, and `gs_init` puts the interval and the pace back.

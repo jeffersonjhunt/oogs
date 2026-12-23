@@ -41,7 +41,8 @@ on the stack, `JSL` to the call's name with a `_` before it.
   `gsd_front`, `gsd_back`, `gs_caps`, `gsi_state`.
 - **A record grows only at its end.** Every record GS fills (`gs_caps`, `gsd_modeinfo`, `gsd_screen`, `gsi_state`)
   starts with `len`: the program sets it to `sizeof` the record it was built with, and GS fills that much, setting
-  `len` to the bytes filled. A later GS adds fields after the last, never otherwise.
+  `len` to the bytes filled. A record the program gives (`gsd_layer`) starts with `len` too: GS reads that much, and
+  a field past it is one the program didn't know. A later GS adds fields after the last, never otherwise.
 - **The published records are read, not written.** `struct gss_surface` and `struct gsi_state` are GS's; a program
   reads their fields. Anything named `gs__` is private.
 - **GS calls OODOS a few times a frame, never per pixel.** A call into GS is a `JSL`; an OODOS call costs far more.
@@ -87,6 +88,9 @@ The first call. `version` is `GS_VERSION` as the program was built: a program bu
 minor, is refused (`GS_E_VERSION`). `caps` (may be 0) is filled as its `len` allows. GS reads OODOS's version and its
 groups' interfaces (`OS_VERSION`), the video card (`VID_INFO`, `VID_MODE`), the cards fitted (`OS_CARDS`, for the USB
 card) and the OO-AP (`AP_INFO`). It takes nothing: the display is `gsd_mode`'s and the input device `gsi_open`'s.
+With a video card, GS needs OODOS 2.12 or later (the video group's interface 4: the card's list of modes, which
+`gsd_mode` chooses from); before it, `gs_init` returns `GS_E_UNSUPP` and GS isn't started. `gs_init` sets
+`gsd_interval` back to 1 and `gsi_pace` to off.
 
 The caps, `struct gs_caps`:
 
@@ -128,7 +132,10 @@ Errors: `GS_E_VERSION`, `GS_E_INIT` (called twice), `GS_E_BADARG` (`caps->len` u
 ### gs_shutdown
 
 `unsigned gs_shutdown(void)`: the input device given back, every surface GS made freed, the display given back. The
-program leaves nothing behind; OODOS would do the same at its end however it ended. `gs_init` may be called again.
+program leaves nothing behind; OODOS would do the same at its end however it ended. Surfaces left after `gsd_close`
+are freed too: OODOS frees a surface only for the program holding the display, so GS takes it back for the moment, in
+the mode shown (`VID_OPEN` with `VSM_CURRENT`), frees them and gives it back; if another program holds it then, OODOS
+frees them at the program's end. `gs_init` may be called again.
 
 ## Display: gsd_
 
@@ -146,7 +153,8 @@ GS holds the display from `gsd_mode` to `gsd_close` or `gs_shutdown`. The frame 
 display (`VID_OPEN`), or changed to (`VID_SCREEN`) at the next vertical blank if GS holds it. A change frees the frame
 buffers, which were the old mode's; call `gsd_buffers` again. The palette and layer 1 stay as they were. The mouse's
 area (`gsi_mouse_area`) becomes the screen. Errors: `GS_E_NOMODE`; OODOS's (`GS_E_BUSY`: another program holds the
-display; `GS_E_NODEV`).
+display; `GS_E_NODEV`; `VID_MODE`'s, when the mode taken can't be read back: the display is held, its size not
+known).
 
 ### gsd_buffers
 
@@ -213,6 +221,9 @@ to black is `to` all 0, called each frame with the level rising; a fade in, the 
 set it. `config` is the card's CONFIG byte, a type (`GSD_TEXT80` ... `GSD_DIRECT640`) and its bits (`GSD_CF_`);
 `map` and `tile` are a surface's `handle` (or, for a text layer's tile, a font's), or 0. Layer 0 is the frame's while
 there are buffers: change its scroll and palette offset freely; `gsd_flip` names the back buffer as its map again.
+`l->len` is set first, to `sizeof *l`: a field past it is left as it was. When the frame buffers are freed (by
+`gsd_mode`, `gsd_buffers`, `gsd_close`, `gs_shutdown`), layer 0 is turned off and names nothing first, so it never
+shows a surface made later in the freed one's place.
 
 `unsigned gsd_scroll(unsigned layer, unsigned h, unsigned v)` and `unsigned gsd_show(unsigned layer, unsigned on)`:
 the two most used, alone.
@@ -241,7 +252,9 @@ OODOS makes 32 at once, every program's together.
 (zeroed), `GSS_MAPPABLE` (placed where the aperture reaches), `GSS_BANK` (held at a bank's start whenever mapped: one
 of 64 KB or less is in one bank; `GS_E_UNSUPP` without `GSC_BANK`). Needs the display held.
 
-`unsigned gss_free(gss_surface *s)`: freed; the record is gone. A frame buffer is `gsd_close`'s (`GS_E_STATE`).
+`unsigned gss_free(gss_surface *s)`: freed; the record is gone. GS reuses the record for a later surface, so a
+program drops its pointer at `gss_free`: kept, it would reach another surface. A frame buffer is `gsd_close`'s
+(`GS_E_STATE`).
 
 `unsigned gss_lock(gss_surface *s, void **addr)`: into the aperture, its first byte's address in `*addr` and
 `s->addr`. **GS keeps the aperture's room:** when the card has none, GS unmaps its other surfaces that aren't locked,
@@ -287,7 +300,9 @@ costs one poll; reading the area costs nothing.
 and `my` (the mouse's place, kept within the screen), `dx`, `dy` and `wheel` (the movement since the poll before),
 `devices`, `ms` and `frame` (the clock and the frame count at the poll), and `flags`: `GSI_SF_OPEN`, and
 `GSI_SF_LOST` when this poll found events lost to a full queue. Then the keys held are cleared, and the modifiers and
-buttons read afresh (`IN_STATUS`); a key still held comes back with its next repeat.
+buttons read afresh (`IN_STATUS`). A key still held then reads as up until it is pressed again: the card repeats
+only the last key pressed, so that one may come back with its next repeat, and no other does. A `GSI_EV_DEVICE`
+event that says the keyboard went clears the keys and modifiers; one that says the mouse went, its buttons.
 
 `struct gsi_event` is OODOS's input event, 16 bytes, as `IN_READ` gives it: `kind` (`GSI_EV_KEY`, `GSI_EV_MOUSE`,
 `GSI_EV_GAME`, `GSI_EV_DEVICE`, `GSI_EV_PAD`), `flags` (`GSI_EF_UP`, `GSI_EF_REPEAT`, `GSI_EF_CHAR`, `GSI_EF_LOST`),
@@ -320,7 +335,8 @@ with nothing to do until input: an editor, a menu, OOGUI.
 
 `uint32_t gsi_frame(void)`: frames shown, `gsd_flip`'s count since `gs_init`.
 
-`unsigned gsi_pace(unsigned hz)`: `gsd_flip` shows at most `hz` frames a second (1-1,000; 0 off, the default): each
+`unsigned gsi_pace(unsigned hz)` (after `gs_init`: `GS_E_INIT` before): `gsd_flip` shows at most `hz` frames a
+second (1-1,000; 0 off, the default): each
 frame is due a frame's time (`1000 / hz` ms, the remainder carried) after the one before, and the flip sleeps
 (`TM_SLEEP`, the CPU given to others) until it is due before it names the buffer. A frame later than its time isn't
 caught up: the next is due a whole frame after it. Wolfenstein 3D runs at 70, DOOM at 35, on a screen of 60.

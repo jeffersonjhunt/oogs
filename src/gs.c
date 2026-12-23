@@ -6,6 +6,7 @@
 
 uint8_t gs__inited;
 struct gs_caps gs__caps;
+struct gs__hooks gs__hooks;     /* (all 0: G2 sets its own) */
 
 /* ---- the hardware layer: OODOS's calls ---------------------------------------------------------------------- */
 
@@ -171,7 +172,12 @@ unsigned gs_init(unsigned version, struct gs_caps *caps)
     for (i = 0; i < sizeof gs__caps; ++i)
         to[i] = 0;
     read_caps(&gs__caps);
+    /* GS chooses the screen by the card's list of modes (VID_MODE, and VID_OPEN's mode): the video group's
+     * interface 4, OODOS 2.12. */
+    if ((gs__caps.flags & GSC_VIDEO) && gs__caps.vid_iface < 4)
+        return GS_E_UNSUPP;
     gs__time_reset();
+    gs__display_reset();
     gs__inited = 1;
 
     if (caps) {
@@ -195,7 +201,11 @@ unsigned gs_shutdown(void)
     if (!gs__inited)
         return GS_E_INIT;
     gsi_close();
+    if (gs__held)
+        gs__frames_drop();
     gs__surf_free_all();        /* (while the display is held: OODOS frees a surface only then) */
+    if (gs__hooks.shutdown)
+        gs__hooks.shutdown();
     if (gs__held)
         gsd_close();
     gs__inited = 0;

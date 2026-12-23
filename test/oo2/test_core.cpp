@@ -144,7 +144,7 @@ TEST(gs_init_reads_the_caps_from_the_cards_and_fills_as_much_as_the_record_has_r
     command(m, "GST caps");
     m.closed();
     CHECK(m.value("version refused") == GSERR_VERSION);
-    CHECK(m.value("len") == 34);
+    CHECK(m.value("len") == m.value("sizeof")); // the whole record, as GST was built with it
     CHECK(m.value("version") == 1);
     CHECK(m.value("os") == (OODOS_OS_MAJOR << 8 | OODOS_OS_MINOR));
     CHECK(m.value("vid iface") == OS_IFACE_VID);
@@ -185,13 +185,32 @@ TEST(the_calls_refuse_what_they_should)
     Gs m;
     command(m, "GST checks");
     m.closed();
+    CHECK(m.value("pace before") == GSERR_INIT);
     CHECK(m.value("buffers") == GSERR_STATE);
     CHECK(m.value("nomode") == GSERR_NOMODE);
     CHECK(m.value("format") == GSERR_FORMAT);
+    CHECK(m.value("layer len") == GSERR_BADARG);
     CHECK(m.value("edge") == GSERR_BADARG);
     CHECK(m.value("unlock") == GSERR_STATE);
     CHECK(m.value("free frame") == GSERR_STATE);
     CHECK(m.value("init again") == 0);
+}
+
+// The surfaces GS made and the program left after gsd_close: freed at gs_shutdown, while the program goes on (GS
+// takes the display back for the moment to free them), so the card has only the kernel's handles before GST ends.
+// And the frame buffers freed by a mode change: layer 0 turned off and naming nothing, so a surface made after, here
+// with the freed buffer's handle, isn't shown.
+TEST(freed_buffers_leave_layer_0_empty_and_gs_shutdown_frees_what_gsd_close_left)
+{
+    Gs m;
+    m.run("frees", "remade");
+    CHECK(m.value("same handle") == 1); // (the case the layer's emptying guards)
+    CHECK((m.card().peek(0x00) & 0x02) == 0); // CTRL: layer 0 off
+    CHECK(m.peek16(0x11) == 0);               // layer 0's map: nothing
+    m.key_then("shut");
+    CHECK(m.card().handles() == m.kernel_handles);
+    m.key();
+    m.closed();
 }
 
 // ---- the display ----------------------------------------------------------------------------------------------------

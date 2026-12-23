@@ -60,6 +60,8 @@ unsigned gsi_sleep(unsigned ms)
 
 unsigned gsi_pace(unsigned hz)
 {
+    if (!gs__inited)
+        return GS_E_INIT;
     if (hz > 1000)
         return GS_E_BADARG;
     pace_hz = (uint16_t)hz;
@@ -218,6 +220,12 @@ static void take(const struct gsi_event *e)
         break;
     case GSI_EV_DEVICE:
         st.devices = (uint8_t)e->code;
+        if (!(st.devices & 1)) {        /* the keyboard gone: nothing on it is held */
+            clear_keys();
+            st.mods = 0;
+        }
+        if (!(st.devices & 2))          /* the mouse gone: nor its buttons */
+            st.buttons = 0;
         break;
     }
     keep(e);

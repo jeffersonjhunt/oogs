@@ -52,14 +52,16 @@ struct gsi_state {
     int16_t  dx;       /* its movement since the poll before */
     int16_t  dy;
     int8_t   wheel;    /* the wheel's movement since the poll before */
-    uint8_t  devices;  /* bit 0 a keyboard, 1 a mouse, 2 a gamepad, as the USB card has them */
+    uint8_t  devices;  /* bit 0 a keyboard, 1 a mouse, 2 a gamepad, as the USB card has them: the keyboard gone,
+                        * its keys and mods read 0; the mouse gone, its buttons */
     uint32_t ms;       /* gsi_ms's clock at the poll */
     uint32_t frame;    /* gsi_frame's count at the poll */
 };
 
 #define GSI_SF_OPEN    0x0001u /* GS has the input device */
-#define GSI_SF_LOST    0x0002u /* this poll found events lost: the keys held were cleared (a key still held comes
-                                * back with its next repeat), the modifiers and buttons read afresh */
+#define GSI_SF_LOST    0x0002u /* this poll found events lost: the keys held were cleared, the modifiers and
+                                * buttons read afresh. A key still held reads as up until pressed again (the card
+                                * repeats only the last key pressed: that one may come back with its repeat) */
 
 #define GSI_HELD(st, u) (((st)->keys[(u) >> 3] >> ((u) & 7)) & 1)
 
@@ -103,7 +105,7 @@ uint32_t gsi_ms(void);
  * OODOS's vertical blank events, O3.) */
 uint32_t gsi_frame(void);
 
-/* Pace the frames: gsd_flip shows at most `hz` frames a second, waiting (asleep, then for the blank) until the next
+/* Pace the frames (GS_E_INIT before gs_init): gsd_flip shows at most `hz` frames a second, waiting (asleep, then for the blank) until the next
  * frame's time by gsi_ms, so a game's frame keeps the rate it was made for (Wolfenstein 3D's 70, DOOM's 35) on a
  * faster screen. 0, the default, paces by gsd_interval alone. A frame later than its time isn't caught up: the next
  * is due a whole frame after it. */
