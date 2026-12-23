@@ -27,11 +27,25 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
 
 ## Build, tests and gate
 
-- **Build:** OOCC (its `cl65`) and the OO-2 SDK. C and ca65 assembly both use OOCC's calling convention; the hot
-  paths are hand-written in assembly. The minimum OOCC version is an open question in the design.
-- **Tests:** on the emulator (ooe-6502), against OODOS 2 and the OO-2's cards; each step ships its software path first
-  and its hardware path when its gate opens.
-- **Gate:** to be defined with G1, and written here then, run through oocs's `tools/gate.sh`. Until there is code,
-  a change is content: read your own diff.
+- **Build:** `make` (the [Makefile](Makefile)): `build/oogs.lib` by OOCC's `cl65 -t oodos -O`, every public header
+  compiled alone, a warning failing the build. C and ca65 assembly both use OOCC's calling convention; the hot paths
+  are hand-written in assembly (`src/*.s`). **The minimum OOCC is 1.11.0** (the owner, 2026-12-23): `OOCC_PIN` is its
+  tag's commit, built once per machine by oodos's `tools/toolchain/oocc.sh` when `OOCC` names no other. GS's code is
+  in `LIBCODE`; it calls OODOS through OOCC's `<oodos.h>` only.
+- **Pins:** `OOCC_PIN` (oocc 1.11.0) and `OODOS_PIN` (the oodos whose rig runs the tests, and whose `oocc.sh` builds
+  oocc), both commits on their repositories' `main`, in the Makefile.
+- **Tests:** `make test-oo2 OODOS=<oodos> OOE_6502_BUILD=<build>` ([test/README.md](test/README.md)): GST.816 on
+  oodos's rig at `OODOS_PIN`, on the emulated OO-2 (ooe-6502), against OODOS 2 and the OO-2's cards. Each step
+  ships its software path first and its hardware path when its gate opens. Tests wait on conditions, never on time.
+- **Gate:** `make gate OODOS=<oodos> OOE_6502_BUILD=<build>` (the build and the tests), once at a branch's end,
+  through oocs's `tools/gate.sh`, with `OOE_6502_BUILD` from oocs's `tools/ooe-gate.sh` (ooe-6502's `main`):
+
+  ```
+  eval "$(<oocs>/tools/ooe-gate.sh | tail -1)"; export EMU OOE_6502_BUILD
+  <oocs>/tools/gate.sh <log> make gate OODOS=<oodos> OOE_6502_BUILD=$OOE_6502_BUILD
+  ```
+
+  A change to words alone is content: read your own diff.
 - **Frozen:** nothing yet. Once programs link against it, OOGS's published calls and records (`gs_init`, the caps
-  record, versioned by its length) only grow, as oocs's `AGENTS.md` says of every frozen interface.
+  record, versioned by its length, and every record a call fills) only grow, as oocs's `AGENTS.md` says of every
+  frozen interface.

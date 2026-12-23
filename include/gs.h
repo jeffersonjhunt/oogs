@@ -40,7 +40,7 @@
 #define GS_E_NODEV     0x0018u /* no such card */
 #define GS_E_APERTURE  0x0019u /* no room in the aperture, even with every unlocked surface unmapped */
 /* GS's own: */
-#define GS_E_VERSION   0x0080u /* gs_init: the program was built for a GS this one isn't (another major, a later minor) */
+#define GS_E_VERSION   0x0080u /* gs_init: built for a GS this one isn't (another major, a later minor) */
 #define GS_E_INIT      0x0081u /* gs_init not called, or called twice */
 #define GS_E_STATE     0x0082u /* not now: no display held, no buffers, a surface not locked, input not open */
 #define GS_E_NOMODE    0x0083u /* gsd_mode: the card lists no screen mode of that size */

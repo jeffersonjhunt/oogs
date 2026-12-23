@@ -6,6 +6,8 @@
  * that aren't locked, least recently locked first, when a lock needs the room. A surface stays mapped after
  * gss_unlock, so locking it again is cheap, until GS needs the room or the card takes it back.
  *
+ * A surface shown on a layer keeps its aperture room until the layer lets it go: unmapping it then makes none.
+ *
  * The address holds while the surface is locked. A draw command that names the surface takes it back from the
  * aperture (the card draws it): GS's own calls know this; a program that sends one itself through OODOS unlocks
  * the surface first.

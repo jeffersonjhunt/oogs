@@ -21,7 +21,7 @@ struct gsi_event {
     uint8_t  kind;     /* GSI_EV_ below; a program ignores a kind it doesn't know */
     uint8_t  flags;    /* GSI_EF_ below */
     uint8_t  unit;     /* a gamepad's number; else 0 */
-    uint8_t  mods;     /* the modifiers after the event: bit 0 left Ctrl, 1 left Shift, 2 left Alt, 3 left GUI, 4-7 the right */
+    uint8_t  mods;     /* the modifiers after it: bit 0 left Ctrl, 1 left Shift, 2 left Alt, 3 left GUI, 4-7 right */
     uint32_t time;     /* when, by gsi_ms's clock */
     uint16_t code;     /* a key: its USB HID usage; the mouse: its buttons */
     int16_t  x;        /* the mouse: its movement */

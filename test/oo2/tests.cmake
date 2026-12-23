@@ -1,0 +1,41 @@
+# OOGS's tests on OODOS, for oodos's test/oo2/CMakeLists.txt to include (its OODOS_OUTSIDE): `make test-oo2` runs them
+# (test/README.md). From the rig: oo2_progtest, the card builder's SYSCARD_ARGS and SYSCARD_DEPS, and the kits. From
+# this repository: OOGS_SRC (its tree) and OOGS_OOCC (the oocc that built build/oogs.lib, which links GST.816 too).
+set(GS_TEST "${CMAKE_CURRENT_LIST_DIR}")
+set(GS_BUILD "${CMAKE_CURRENT_BINARY_DIR}/oogs-test")
+set(GS_LIB "${OOGS_SRC}/build/oogs.lib")
+file(MAKE_DIRECTORY "${GS_BUILD}")
+if(NOT EXISTS "${OOGS_OOCC}/bin/cl65")
+    message(FATAL_ERROR "OOGS_OOCC names no oocc: run the tests by `make test-oo2`")
+endif()
+
+# GST.816, the test program (progs/gst.c), linked with oogs.lib by cl65 -t oodos -O; a warning fails it.
+file(GLOB GS_HEADERS CONFIGURE_DEPENDS "${OOGS_SRC}/include/*.h" "${OOGS_SRC}/include/gs/*.h")
+add_custom_command(
+    OUTPUT "${GS_BUILD}/GST.816"
+    COMMAND sh -c "\"$0\" -t oodos -O -I \"$1\" -o \"$2\" -m \"$2.map\" \"$3\" \"$4\" 2> \"$2.warn\" || { cat \"$2.warn\"; exit 1; }; if [ -s \"$2.warn\" ]; then cat \"$2.warn\"; exit 1; fi"
+            "${OOGS_OOCC}/bin/cl65" "${OOGS_SRC}/include" "${GS_BUILD}/GST.816" "${GS_TEST}/progs/gst.c" "${GS_LIB}"
+    DEPENDS "${GS_TEST}/progs/gst.c" "${GS_LIB}" ${GS_HEADERS}
+    COMMENT "GST.816, OOGS's test program, with oogs.lib"
+    VERBATIM)
+
+# The card: the shell and GST.816 in /System/Commands.
+add_custom_command(
+    OUTPUT "${GS_BUILD}/card.img"
+    COMMAND "${Python3_EXECUTABLE}" -I "${MKSYSCARD}" ${SYSCARD_ARGS} --command "GST.816=${GS_BUILD}/GST.816"
+            "${GS_BUILD}/card.img"
+    DEPENDS ${SYSCARD_DEPS} "${GS_BUILD}/GST.816"
+    COMMENT "OOGS's tests' card: the shell and GST.816"
+    VERBATIM)
+add_custom_target(gs_card DEPENDS "${GS_BUILD}/card.img")
+add_dependencies(gs_card oo2_card oo2_oofsbin oo2_progs)
+add_custom_target(gs_tests)
+
+# gs_test(NAME [SHARES n] [DEFS...]): test_NAME.cpp, as the test gs_NAME.
+function(gs_test name)
+    oo2_progtest(gs_${name} SOURCE "${GS_TEST}/test_${name}.cpp" ${ARGN} OOGS_CARD="${GS_BUILD}/card.img"
+                 OOGS_OO2_KIT_15="${OO2_KIT_15}")
+    add_dependencies(test_gs_${name} gs_card)
+    add_dependencies(gs_tests test_gs_${name})
+endfunction()
+gs_test(core SHARES 3)
