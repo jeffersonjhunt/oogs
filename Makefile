@@ -1,0 +1,80 @@
+# OOGS's build: the static library, build/oogs.lib, by OOCC (cl65 -t oodos -O, the LARGE model OODOS 2.x's programs
+# use), and its tests on the emulated OO-2 (test/oo2, on oodos's test rig).
+#
+#   make                                       # build/oogs.lib, and every header compiled alone
+#   make test-oo2 OOE_6502_BUILD=<a build>     # the tests, under OODOS on the emulated OO-2 (test/README.md)
+#   make gate OOE_6502_BUILD=<a build>         # both: the repository's gate (AGENTS.md)
+#
+# OOCC names a built oocc (its bin/cl65 and the rest). Without it, oocc at OOCC_PIN, GS's minimum (1.11.0), is built
+# once per machine and cached, by oodos's tools/toolchain/oocc.sh at OODOS_PIN. oocc's tools share cc65's names, so
+# they are called by full path. A compiler warning fails the build.
+BUILD      ?= build
+OODOS      ?= ../oodos
+OODOS_PIN  ?= 40c7d0a8cf6b69227b6f4b0e0e5e931d875a975a
+OOCC_PIN   ?= f22f5e580a6069cff22bc712b16d3cbea1e29163
+OODOS_SRC   = $(abspath $(BUILD))/oodos-$(OODOS_PIN)
+JOBS       ?= $(shell echo $$((($$(nproc) + 1) / 2)))
+ONLY       ?= ^gs_
+
+MODULES     = gs gsd gss gst gsi
+ASM         = copy
+HEADERS     = include/gs.h $(wildcard include/gs/*.h) src/gs_int.h
+OBJ         = $(MODULES:%=$(BUILD)/obj/%.o) $(ASM:%=$(BUILD)/obj/%.o)
+
+all: $(BUILD)/oogs.lib $(BUILD)/headers.ok
+
+# oodos at OODOS_PIN, by git archive from OODOS (a checkout; whatever is checked out there is untouched): its
+# oocc.sh, and its test rig for test-oo2.
+$(OODOS_SRC)/README.md:
+	mkdir -p $(@D)
+	git -c safe.directory='*' -C $(OODOS) archive --format=tar $(OODOS_PIN) | tar xf - -C $(@D)
+
+# Which oocc: the one named, or the pin's (built the first time).
+$(BUILD)/oocc.txt: $(OODOS_SRC)/README.md FORCE
+	@mkdir -p $(@D)
+	@d='$(strip $(OOCC))'; [ -n "$$d" ] || d=$$(OOCC_PIN=$(OOCC_PIN) sh $(OODOS_SRC)/tools/toolchain/oocc.sh) || exit 1; \
+	    test -x "$$d/bin/cl65" || { echo "OOCC: no oocc at $$d" >&2; exit 1; }; \
+	    echo "$$d" | cmp -s - $@ || echo "$$d" > $@
+CL65        = $$(cat $(BUILD)/oocc.txt)/bin/cl65
+AR65        = $$(cat $(BUILD)/oocc.txt)/bin/ar65
+# GS's code goes in LIBCODE, the library's segment beside OOCLib's, so it takes nothing of the program's CODE bank.
+CFLAGS      = -t oodos -O -I include -I src
+LIBFLAGS    = --code-name LIBCODE
+# A source to an object, a warning failing it: $(call cc,SOURCE,OBJECT).
+cc = $(CL65) $(CFLAGS) $(3) -c -o $(2) $(1) 2> $(2).warn || { cat $(2).warn; exit 1; }; \
+     if [ -s $(2).warn ]; then cat $(2).warn; exit 1; fi
+
+$(BUILD)/obj/%.o: src/%.c $(HEADERS) $(BUILD)/oocc.txt
+	@mkdir -p $(@D)
+	@echo "cl65 $<"; $(call cc,$<,$@,$(LIBFLAGS))
+$(BUILD)/obj/%.o: src/%.s $(BUILD)/oocc.txt
+	@mkdir -p $(@D)
+	@echo "cl65 $<"; $(call cc,$<,$@)
+
+$(BUILD)/oogs.lib: $(OBJ)
+	rm -f $@
+	$(AR65) r $@ $(OBJ)
+
+# Each public header compiles alone, so a program may include any of them first.
+$(BUILD)/headers.ok: $(HEADERS) $(BUILD)/oocc.txt
+	@mkdir -p $(BUILD)/hdr
+	@set -e; for h in gs.h; do printf '#include <%s>\nint main(void) { return 0; }\n' $$h > $(BUILD)/hdr/t.c; \
+	    $(call cc,$(BUILD)/hdr/t.c,$(BUILD)/hdr/t.o); done
+	@touch $@
+
+# The tests (test/README.md): on oodos's rig at OODOS_PIN, given this tree (OOGS_SRC) and this oocc (OOGS_OOCC).
+test-oo2: $(BUILD)/oogs.lib
+	@test -n "$(OOE_6502_BUILD)" || { echo "test-oo2: OOE_6502_BUILD names no ooe-6502 build (test/README.md)" >&2; exit 1; }
+	cmake -S $(OODOS_SRC)/test/oo2 -B $(OODOS_SRC)-build -Dooe-6502_DIR=$(OOE_6502_BUILD) \
+	    -DOODOS_OUTSIDE=$(CURDIR)/test/oo2/tests.cmake -DOOGS_SRC=$(CURDIR) -DOOGS_OOCC=$$(cat $(BUILD)/oocc.txt)
+	cmake --build $(OODOS_SRC)-build -j $(JOBS) --target gs_tests
+	ctest --test-dir $(OODOS_SRC)-build -j $(JOBS) --no-tests=error --output-on-failure -R '$(ONLY)'
+
+gate: all test-oo2
+
+clean:
+	rm -rf $(BUILD)
+
+FORCE:
+
+.PHONY: all test-oo2 gate clean FORCE
