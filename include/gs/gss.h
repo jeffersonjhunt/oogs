@@ -48,7 +48,8 @@ typedef struct gss_surface gss_surface;
  * (GS_E_BADARG, GS_E_FULL, GS_E_NOMEM, GS_E_UNSUPP). */
 unsigned gss_alloc(unsigned width, unsigned height, unsigned format, unsigned flags, gss_surface **out);
 
-/* Free a surface (unlocked or not): its record is gone after. A frame buffer is gsd_close's to free (GS_E_STATE). */
+/* Free a surface (unlocked or not): its record is gone after, and GS reuses it for a later surface, so drop the
+ * pointer here: kept, it would reach another surface. A frame buffer is gsd_close's to free (GS_E_STATE). */
 unsigned gss_free(gss_surface *s);
 
 /* Lock a surface into the aperture: *addr (may be 0) its first byte, also in s->addr, its rows s->pitch bytes

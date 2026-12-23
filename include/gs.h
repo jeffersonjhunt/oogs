@@ -94,7 +94,8 @@ struct gs_caps {
 
 /* Start GS: the first call. `version` is GS_VERSION as the program was built; `caps` (may be 0) is filled as its
  * len asks. Reads OODOS's versions and the cards; takes nothing (the display is gsd_mode's, the input gsi_open's).
- * Errors: GS_E_VERSION, GS_E_INIT (called twice), GS_E_BADARG (caps->len under 2). */
+ * Errors: GS_E_VERSION, GS_E_INIT (called twice), GS_E_BADARG (caps->len under 2), GS_E_UNSUPP (a video card,
+ * and an OODOS before 2.12, whose video group, before interface 4, has no list of modes): GS isn't started. */
 unsigned gs_init(unsigned version, struct gs_caps *caps);
 
 /* GS's own copy of the caps, filled at gs_init (0 before it). */
@@ -102,7 +103,9 @@ const struct gs_caps *gs_caps(void);
 
 /* End GS: gives back what it holds (the input device, the display, every surface GS made), so the program leaves
  * nothing behind. OODOS would do the same at the program's end however it ended; gs_shutdown is for a program that
- * goes on without GS. gs_init may be called again after it. */
+ * goes on without GS. Surfaces left after gsd_close are freed too: GS takes the display back for the moment, in the
+ * mode shown, to free them (OODOS frees a surface only for the program holding the display); if another program
+ * holds it then, OODOS frees them at the program's end. gs_init may be called again after it. */
 unsigned gs_shutdown(void);
 
 #include "gs/gss.h"

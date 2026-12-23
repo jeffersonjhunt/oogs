@@ -27,8 +27,13 @@
  *   GST input     gsi_open(keys and the mouse), the mouse put at (320, 240), "input ready"; every event said as it
  *                 comes ("key U down|up [char C]", "mouse X+1000 Y+1000 B"), and at Enter's press the state area
  *                 ("held U...", "at X Y B"); Escape's press ends it: the device given back, IN_STATUS's owner said
- *   GST checks    the refusals: buffers with no display (GS_E_STATE), a mode the card lacks (GS_E_NOMODE), a frame no
- *                 layer shows (GS_E_FORMAT), an upload past a surface's edge (GS_E_BADARG), an unlock not locked
+ *   GST frees     one buffer, its handle kept; the same mode again (the buffer freed by it), and a 640 x 480 surface
+ *                 made, whether it has the freed buffer's handle said, a block of entry 2 put in it ("remade", a key:
+ *                 the test reads layer 0); a 64 x 64 surface more, gsd_close, gs_shutdown with the two left ("shut",
+ *                 a key: the test reads the card's handles while GST still runs); "closed" with GS already ended
+ *   GST checks    the refusals: gsi_pace before gs_init (GS_E_INIT), buffers with no display (GS_E_STATE), a mode
+ *                 the card lacks (GS_E_NOMODE), a frame no layer shows (GS_E_FORMAT), a layer record too short for
+ *                 its `which` (GS_E_BADARG), an upload past a surface's edge (GS_E_BADARG), an unlock not locked
  *                 (GS_E_STATE), a frame buffer given to gss_free (GS_E_STATE); gs_init after gs_shutdown (0)
  *
  * No printf (the C library's streams kept out): numbers by hand.
@@ -170,6 +175,7 @@ static void caps(void)
     sayn("version refused", gs_init(GS_VERSION + 0x100u, &c));
     check("init", gs_init(GS_VERSION, &c));
     sayn("len", c.len);
+    sayn("sizeof", sizeof c);
     sayn("version", c.version);
     sayn("os", c.os_version);
     sayn("flags", c.flags);
@@ -258,6 +264,7 @@ static void palette(void)
     r.w = 8;
     r.h = 16;
     check("mono up", gst_upload(mono, &r, buf, 0));
+    l.len = sizeof l;
     l.which = GSD_W_ON | GSD_W_CONFIG | GSD_W_MAP | GSD_W_SCROLL | GSD_W_PALOFS;
     l.on = 1;
     l.config = GSD_MONO;
@@ -464,16 +471,44 @@ static void input(void)
     closed();
 }
 
+/* The frame buffers freed while the display is held leave layer 0 naming nothing; the surfaces left after gsd_close
+ * are freed by gs_shutdown. */
+static void frees(void)
+{
+    gss_surface *s, *t;
+    unsigned old;
+
+    start();
+    screen(640, 480, 1);
+    old = gsd_front()->handle;
+    check("mode", gsd_mode(640, 480));
+    check("alloc", gss_alloc(640, 480, GS_I8, GSS_CLEAR, &s));
+    sayn("same handle", s->handle == old);
+    block(s, 0, 0, 64, 64, 2);
+    wait_key("remade");
+    check("alloc", gss_alloc(64, 64, GS_I8, 0, &t));
+    check("close", gsd_close());
+    check("shutdown", gs_shutdown());
+    wait_key("shut");
+    say("closed");
+}
+
 static void checks(void)
 {
     gss_surface *s;
     struct gs_rect r;
+    struct gsd_layer l;
 
+    sayn("pace before", gsi_pace(35));
     start();
     sayn("buffers", gsd_buffers(2, 0, 0, GS_I8));
     sayn("nomode", gsd_mode(123, 45));
     screen(640, 480, 0);
     sayn("format", gsd_buffers(2, 100, 100, GS_I8));
+    l.len = 2;
+    l.which = GSD_W_ON;
+    l.on = 1;
+    sayn("layer len", gsd_layer(1, &l));
     check("alloc", gss_alloc(64, 64, GS_I8, 0, &s));
     r.x = 60;
     r.y = 0;
@@ -508,6 +543,8 @@ int main(int argc, char **argv)
         pace();
     else if (same(w, "input"))
         input();
+    else if (same(w, "frees"))
+        frees();
     else if (same(w, "checks"))
         checks();
     else

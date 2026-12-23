@@ -97,17 +97,36 @@ extern struct gs_caps gs__caps;
 /* gss.c: GS's surfaces. */
 unsigned gs__surf_alloc(unsigned w, unsigned h, unsigned format, unsigned flags, gss_surface **out);
 void gs__surf_free_frames(void);        /* gsd_close's: the frame buffers */
-void gs__surf_free_all(void);           /* gs_shutdown's: every one */
+void gs__surf_free_all(void);           /* gs_shutdown's: every one, the display taken back for it if need be */
 void gs__surf_unmapped_all(void);       /* VID_CLOSE unmapped them all */
 void gs__surf_unmap(gss_surface *s);    /* one out of the aperture */
 
 /* gsd.c: the display. */
 extern uint8_t gs__held;
 extern uint16_t gs__width, gs__height;
+void gs__frames_drop(void);     /* the frame buffers freed, layer 0 off and naming nothing first */
+void gs__display_reset(void);   /* gs_init's: the display's settings as they start (gsd_interval 1) */
 
 /* gsi.c: the frame counter, the pace's wait before a flip's blank, and the input device given back. */
 extern uint32_t gs__frames;
 void gs__pace_wait(void);
 void gs__time_reset(void);
+
+/* The hooks: where a later module (G2's drawing) learns what G1 did under it, so it can drop what it kept. Each is 0
+ * until that module sets it, and G1 calls only those set. Private, as all here: a program never sets one.
+ *
+ *   freed(s)   a surface's record is about to be cleared: freed (VID_FREE), or forgotten at gs_shutdown when the
+ *              display can't be had back. `s` is still whole: its handle, size and format as they were. Called for
+ *              frame buffers too (GSS_FRAME). The record may be reused by the next gss_alloc.
+ *   shutdown() gs_shutdown is under way: after the input device is given back and every surface freed (each through
+ *              freed()), before the display is given back and GS forgets gs_init.
+ *   opened()   gsd_mode took the display afresh (VID_OPEN): both layers off and naming nothing, the palette and
+ *              the sprites the card's starting ones. gs__width and gs__height are the new screen's when it runs. */
+struct gs__hooks {
+    void (*freed)(gss_surface *s);
+    void (*shutdown)(void);
+    void (*opened)(void);
+};
+extern struct gs__hooks gs__hooks;
 
 #endif
