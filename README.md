@@ -38,7 +38,7 @@ make OODOS=<an oodos checkout>      # build/oogs.lib; oocc 1.11.0 built once and
 cl65 -t oodos -O -I include -o GAME.816 game.c build/oogs.lib
 ```
 
-A program includes `<gs.h>`, and `<gs/gsl.h>` and `<gs/gsp.h>` for drawing. The frame loop:
+A program includes `<gs.h>` alone. The frame loop:
 
 ```c
 struct gs_caps caps = { sizeof caps };

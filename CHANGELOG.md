@@ -13,7 +13,14 @@
   - **tiles** (`gsp_`): a tile layer with GS's map, and a world of any size in the program's memory, the rows and
     columns that come into view put into the card's map as it scrolls;
   - **fonts and text:** installed fonts opened by family and cell or by path, text of any length in them or the
-    console's.
+    console's;
+  - **safe with G1's surfaces:** a list's target, the sprites' images and a tile layer's map forgotten when their
+    surface is freed, even if a new surface takes its record; everything forgotten at `gs_shutdown`; the sprite
+    table sent whole again after the display is taken afresh; a list refused whole if a surface it names was locked
+    or freed since it was queued; the records (`gsl_list`, `gsp_tilemap`, `gsp_font`, `gsp_anim`) versioned by
+    their length, as G1's are;
+  - `<gs.h>` brings `gs/gsl.h` and `gs/gsp.h`, so a program still includes it alone; G2's hardware entries (draw,
+    the batched call's seam, sprites, fonts) are in G1's one hardware table.
 
 - **G1, the core** (oogs#3): OOGS's first code, a static library (`build/oogs.lib`) built by OOCC 1.11.0 or later,
   every call by OOCC's calling convention:

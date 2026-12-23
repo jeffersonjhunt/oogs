@@ -1,7 +1,7 @@
 # OOGS drawing: draw lists, sprites, tiles, fonts and text
 
 This part of the reference covers G2: draw lists (`gsl_`, `<gs/gsl.h>`) and sprites, tiles and fonts (`gsp_`,
-`<gs/gsp.h>`). It builds on G1's display and surfaces ([reference.md](reference.md)). The headers say the same of each
+`<gs/gsp.h>`), both brought by `<gs.h>`. It builds on G1's display and surfaces ([reference.md](reference.md)). The headers say the same of each
 call, beside its declaration; where the two differ, that is a fault to fix. The rules every call keeps are G1's: OOCC's
 calling convention, 0 or an error, records versioned by their length, published records read and never written.
 
@@ -49,10 +49,18 @@ gsd_flip();
   program may check only the submit. A command the card refuses stops the sending there, the commands before it
   drawn; `gsl_submit` returns the card's error.
 - **Locked surfaces.** The card takes back from the aperture any surface a command names (G1's
-  [surfaces](reference.md#surfaces-gss_)). A queue call that names a locked surface is refused (`GS_E_STATE`); a
-  program that locks one after queuing a command that names it locks it again after the submit.
-- **The lists.** GS's own list has 1,024 bytes, some 70 fills. A program may give its own: `gsl_init(&l, buf, size,
-  flags)`, then `gsl_select(&l)` (0 selects GS's own again). A list that fills is sent and emptied by the queue call
+  [surfaces](reference.md#surfaces-gss_)), so none may be locked when the list goes. A queue call that names a
+  locked surface is refused (`GS_E_STATE`), and so is the send: before sending anything, GS checks every surface
+  the list names, and sends nothing if one is locked (or freed). A program that locked one after queuing unlocks it
+  before the submit.
+- **Surfaces freed.** A list's target is GS's record of the surface: when it is freed (or at `gs_shutdown`) the
+  list has no target, and the queue calls refuse until `gsl_begin` or `gsl_target` names another, even if a new
+  surface has taken its record. The commands name surfaces by the card's handles, so a `GSL_KEEP` list naming a
+  surface freed since is refused when sent, and is built again after any surface it names is freed: a later
+  surface may be given the same handle.
+- **The lists.** GS's own list has 1,024 bytes, some 70 fills. A program may give its own, of `GSL_MIN` (26) bytes
+  or more: `l.len = sizeof l; gsl_init(&l, buf, size, flags)`, then `gsl_select(&l)` (0 selects GS's own again).
+  Text in a list smaller than 254 bytes goes in as many commands as its room needs. A list that fills is sent and emptied by the queue call
   that found it full, and goes on. A list made with `GSL_KEEP` keeps its commands after a submit, to be sent again (a
   screen built once and drawn each frame); one that fills refuses the next command with `GS_E_FULL`. A list's buffer
   lies in one bank, as OODOS takes a command's arguments.
@@ -61,7 +69,9 @@ gsd_flip();
 
 `gsl_submit(GSL_WAIT)` returns when the card has drawn the list; `GSL_NOWAIT` returns once it is sent, and
 `gsl_wait()` waits for every list sent. On today's OODOS each command goes by `VID_DRAW`, which comes back once the
-card has drawn it, so both return with the list drawn and `gsl_wait` returns at once.
+card has drawn it, so both return with the list drawn and `gsl_wait` returns at once. With OODOS's batched call the
+card may still be reading a list's buffer after a `GSL_NOWAIT` submit; GS waits for it itself before the list
+changes (`gsl_begin`, a queue call, `gsl_init` or `gsl_select` on it), so the program needn't.
 
 **The seam for OODOS's batched call.** OODOS's batched or non-waiting draw call (O2, oodos issue 200, planned for
 OODOS 2.16) sends many commands in one call. GS's hardware layer has an entry for it, empty today: when OODOS has the
@@ -78,9 +88,16 @@ animations change the shadow, at no OODOS call, and `gsp_send` gives the card th
 in one call (`VID_SPRITES`).
 
 **Sent at the flip.** On today's OODOS the table is sent after the flip: `gsp_flip()` is `gsd_flip()` then
-`gsp_send()`, so the entries reach the card at the start of the vertical blank that shows the new frame, and a sprite
-moves with the frame it belongs to. When OODOS has vertical blank events (O3, oodos issue 199), GS sends them in the
-blank itself.
+`gsp_send()`, so the entries go just after the flip's wait for the vertical blank returns, early in the blank that
+shows the new frame. That is as near as GS can come today, not a promise: a busy machine may delay the call past the
+blank's end, and a sprite then moves a little way down the frame. With `gsd_interval(0)` the flip doesn't wait for
+the blank, and the sprites lead their frame by up to a frame. When OODOS has vertical blank events (O3, oodos issue
+199), GS sends them in the blank itself.
+
+**The display taken again.** After `gsd_close` and `gsd_mode`, OODOS gives a sprite table with every entry off and no
+image surface: GS marks every entry to be sent at the next `gsp_send`, and forgets the image surface, so
+`gsp_images` names it again (`gsp_load` is `GS_E_STATE` until then). An image surface freed is forgotten the same way;
+`gs_shutdown` forgets the banks, the shadow and the animations too.
 
 **Banks and images.** `gsp_images(s, flags)` names the image surface and turns the sprites on. A **bank** is a run of
 same-sized images in it: `gsp_bank(bank, offset, w, h, bpp, count, &step)`, the first image at `offset` 256-byte units
@@ -106,12 +123,12 @@ screen's left edge. Without `GSP_FULL` they are in 320 x 240's units, each pixel
 `gsp_images`'s `GSP_FULL`) in the screen's own pixels.
 
 **Animation.** A `struct gsp_anim` lists a bank's images, each shown for `ticks` frames, looping with `GSP_LOOP`.
-`gsp_play(n, &a)` starts it on sprite n; `gsp_animate(frames)` moves every animation on (once a frame, usually);
+Its `len` is set to `sizeof` the record. `gsp_play(n, &a)` starts it on sprite n; `gsp_animate(frames)` moves every animation on (once a frame, usually);
 `gsp_playing(n)` says whether it still plays. `gsp_set` and `gsp_image` stop it.
 
 ```c
 static const uint16_t walk[4] = { 0, 1, 2, 1 };
-static const struct gsp_anim walking = { walk, 4, 6, GSP_LOOP };
+static const struct gsp_anim walking = { sizeof walking, walk, 4, 6, GSP_LOOP };
 
 gsp_play(0, &walking);
 for (;;) {
@@ -130,8 +147,11 @@ table with every entry off). `gsp_entry(n)` gives an entry's 8 bytes as the card
 A **tile layer** shows a map of tiles, 8 x 8 or 16 x 16 at 4 or 8 bits a pixel, doubled (320 x 240 in 640 x 480).
 `gsp_tiles(&t, layer, tiles, flags)` makes the map (a surface of GS's, every entry tile 0) and shows the layer:
 `tiles` is the program's surface of tiles (tile n at n times a tile's bytes, its rows in order), and `flags` the
-layer's: `GSP_T16`, `GSP_T8BPP`, `GSP_MAPW64` and `GSP_MAPH64` (else 32 entries each way). Layer 1 is the usual one:
-layer 0 holds the frame buffers while there are any. `gsp_tiles_free` hides the layer and frees the map.
+layer's: `GSP_T16`, `GSP_T8BPP`, `GSP_MAPW64` and `GSP_MAPH64` (else 32 entries each way); the record's `len` is set
+to `sizeof` it first. Layer 1 is the usual one: layer 0 is the frame buffers' while there are any (`GS_E_STATE`).
+`gsp_tiles_free` hides the layer and frees the map. A record that holds a map is refused by `gsp_tiles`
+(`GS_E_STATE`): free it first. A second tile layer made on the same layer replaces the first, whose map is freed and
+whose record the tile calls then refuse (`GS_E_BADARG`), as they do after `gs_shutdown`.
 
 A map entry is `GSP_TILE(n)` (0-1,023) with `GSP_THFLIP`, `GSP_TVFLIP` and `GSP_TPALOFS(p)` (a 4-bit tile's palette
 offset). `gsp_tile_put` and `gsp_tile_rect` put entries in the card's map, and `gsp_tile_scroll` scrolls the layer,
@@ -141,11 +161,13 @@ wrapping at the map's size.
 64 KB), and `gsp_view(&t, x, y)` scrolls it so the view's top left is the world's pixel (x, y). GS keeps a window of
 the world in the card's map, as many tiles as the map has, and moves it as little as the view needs: the columns and
 rows that come into view are put in the map where they wrap to, and the layer is scrolled. A step of a pixel or a tile
-costs a column or a row of entries through the aperture; a jump further than the map reloads it. Beyond the world's
+costs a column or a row of entries through the aperture; a jump further than the map reloads it, up to 4,096 entries
+each placed with a 32-bit multiply, which is slow for now: a game jumps (a new level, a teleport) between frames. Beyond the world's
 edges the entries are tile 0. The map must be a tile wider and taller than the view: with 8 x 8 tiles a 64 x 64 map;
 with 16 x 16, 32 x 32 does in 640 x 480.
 
 ```c
+t.len = sizeof t;
 gsp_tiles(&t, 1, tileset, GSP_T8BPP | GSP_MAPW64 | GSP_MAPH64);
 gsp_world(&t, level, 256, 128);
 for (;;) {
@@ -163,7 +185,8 @@ what falls off the target isn't drawn. A string of any length is sent as the car
 
 A font is 0, the console's (8 x 16), or one opened from those installed on the system volume (OODOS 2.9's font
 manager, its chapter 10): `gsp_font_open("Gohufont", 8, 14, &f)` by family and cell, or by a path to a PSF2 file.
-Cells up to 8 x 16; the card draws each character 8 across whatever the font's width, so a narrower font's characters
+The record's `len` is set to `sizeof` it first (`gsp_font_console` sets it). Cells up to 8 x 16 (`GS_E_UNSUPP` over
+that, as OODOS says it); the card draws each character 8 across whatever the font's width, so a narrower font's characters
 are 8 apart. `gsp_font_close(&f)` closes it; OODOS closes what a program leaves open, however it ends.
 
 ## Pictures
