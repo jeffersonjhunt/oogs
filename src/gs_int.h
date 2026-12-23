@@ -72,6 +72,24 @@ struct gs__vid_display {        /* VID_DISPLAY, 10 bytes */
 #define GS__VID_DRAW_SIZE 10u
 #define GS__VOP_VSYNC 0x50u
 
+#define GS__FNT_OPEN    0x0501u
+#define GS__FNT_CLOSE   0x0502u
+#define GS__VID_SPRITES 0x100Bu
+
+struct gs__vid_sprites {        /* VID_SPRITES, 10 bytes */
+    uint16_t len, first, count;
+    const void *buf;
+};
+
+struct gs__fnt_open {           /* FNT_OPEN, 14 bytes */
+    uint16_t len;
+    const char *name;
+    uint8_t width, height;
+    uint16_t font;
+    uint8_t fwidth, fheight;
+    uint16_t flags;
+};
+
 /* The hardware layer: the one table through which GS reaches the card. Today every entry is OODOS's call; it is the
  * part that could later be loaded, so a program gains a new card's paths without a rebuild. */
 struct gs__hw {
@@ -87,6 +105,15 @@ struct gs__hw {
     unsigned (*layer)(const struct gs__vid_layer *b);
     unsigned (*display)(const struct gs__vid_display *b);
     unsigned (*vsync)(void);
+    /* G2's drawing (gsl.c, gsp.c). `batch` and `sync` are the seam for OODOS's batched draw call (O2, oodos issue
+     * 200): 0 until OODOS has it; then gs_init fills them from OODOS's video interface, and gsl_submit sends a whole
+     * list in one call, waiting or not, in place of one `draw` a command. */
+    unsigned (*draw)(unsigned op, const void *args, unsigned arglen);   /* one command; back once drawn */
+    unsigned (*batch)(const uint8_t *cmds, unsigned bytes, unsigned count, unsigned flags);
+    unsigned (*sync)(void);                                             /* every batch sent drawn */
+    unsigned (*sprites)(unsigned first, unsigned count, const void *entries);
+    unsigned (*font_open)(struct gs__fnt_open *b);
+    unsigned (*font_close)(unsigned font);
 };
 extern const struct gs__hw *gs__hw;
 
@@ -100,6 +127,11 @@ void gs__surf_free_frames(void);        /* gsd_close's: the frame buffers */
 void gs__surf_free_all(void);           /* gs_shutdown's: every one, the display taken back for it if need be */
 void gs__surf_unmapped_all(void);       /* VID_CLOSE unmapped them all */
 void gs__surf_unmap(gss_surface *s);    /* one out of the aperture */
+/* A record's generation, which changes each time the record is cleared, so that a module that kept a pointer to it
+ * (G2's lists and tile maps) knows the record for another surface since; GS__NO_GEN when it holds none. */
+#define GS__NO_GEN 0xFFFFu
+uint16_t gs__surf_gen(const gss_surface *s);
+gss_surface *gs__surf_find(unsigned handle);    /* the record of a card handle, or 0 */
 
 /* gsd.c: the display. */
 extern uint8_t gs__held;

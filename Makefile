@@ -16,9 +16,9 @@ OODOS_SRC   = $(abspath $(BUILD))/oodos-$(OODOS_PIN)
 JOBS       ?= $(shell echo $$((($$(nproc) + 1) / 2)))
 ONLY       ?= ^gs_
 
-MODULES     = gs gsd gss gst gsi
+MODULES     = gs gsd gss gst gsi gsl gsp
 ASM         = copy
-HEADERS     = include/gs.h $(wildcard include/gs/*.h) src/gs_int.h
+HEADERS     = include/gs.h $(wildcard include/gs/*.h) src/gs_int.h src/gs_draw.h
 OBJ         = $(MODULES:%=$(BUILD)/obj/%.o) $(ASM:%=$(BUILD)/obj/%.o)
 
 all: $(BUILD)/oogs.lib $(BUILD)/headers.ok
@@ -58,7 +58,7 @@ $(BUILD)/oogs.lib: $(OBJ)
 # Each public header compiles alone, so a program may include any of them first.
 $(BUILD)/headers.ok: $(HEADERS) $(BUILD)/oocc.txt
 	@mkdir -p $(BUILD)/hdr
-	@set -e; for h in gs.h; do printf '#include <%s>\nint main(void) { return 0; }\n' $$h > $(BUILD)/hdr/t.c; \
+	@set -e; for h in gs.h gs/gsl.h gs/gsp.h; do printf '#include <%s>\nint main(void) { return 0; }\n' $$h > $(BUILD)/hdr/t.c; \
 	    $(call cc,$(BUILD)/hdr/t.c,$(BUILD)/hdr/t.o); done
 	@touch $@
 

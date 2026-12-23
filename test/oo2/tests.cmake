@@ -19,13 +19,23 @@ add_custom_command(
     COMMENT "GST.816, OOGS's test program, with oogs.lib"
     VERBATIM)
 
-# The card: the shell and GST.816 in /System/Commands.
+# GSG.816, G2's drawing test program (progs/gsg.c), linked the same way.
+add_custom_command(
+    OUTPUT "${GS_BUILD}/GSG.816"
+    COMMAND sh -c "\"$0\" -t oodos -O -I \"$1\" -o \"$2\" -m \"$2.map\" \"$3\" \"$4\" 2> \"$2.warn\" || { cat \"$2.warn\"; exit 1; }; if [ -s \"$2.warn\" ]; then cat \"$2.warn\"; exit 1; fi"
+            "${OOGS_OOCC}/bin/cl65" "${OOGS_SRC}/include" "${GS_BUILD}/GSG.816" "${GS_TEST}/progs/gsg.c" "${GS_LIB}"
+    DEPENDS "${GS_TEST}/progs/gsg.c" "${GS_LIB}" ${GS_HEADERS}
+    COMMENT "GSG.816, OOGS's drawing test program, with oogs.lib"
+    VERBATIM)
+
+# The card: the shell, GST.816 and GSG.816 in /System/Commands.
 add_custom_command(
     OUTPUT "${GS_BUILD}/card.img"
     COMMAND "${Python3_EXECUTABLE}" -I "${MKSYSCARD}" ${SYSCARD_ARGS} --command "GST.816=${GS_BUILD}/GST.816"
+            --command "GSG.816=${GS_BUILD}/GSG.816"
             "${GS_BUILD}/card.img"
-    DEPENDS ${SYSCARD_DEPS} "${GS_BUILD}/GST.816"
-    COMMENT "OOGS's tests' card: the shell and GST.816"
+    DEPENDS ${SYSCARD_DEPS} "${GS_BUILD}/GST.816" "${GS_BUILD}/GSG.816"
+    COMMENT "OOGS's tests' card: the shell, GST.816 and GSG.816"
     VERBATIM)
 add_custom_target(gs_card DEPENDS "${GS_BUILD}/card.img")
 add_dependencies(gs_card oo2_card oo2_oofsbin oo2_progs)
@@ -39,3 +49,4 @@ function(gs_test name)
     add_dependencies(gs_tests test_gs_${name})
 endfunction()
 gs_test(core SHARES 3)
+gs_test(draw SHARES 3)

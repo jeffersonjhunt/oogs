@@ -51,9 +51,45 @@ static unsigned hw_vsync(void)
     return oodos_callp(GS__VID_DRAW, &b);
 }
 
+/* One draw command: back once the card has drawn it. */
+static unsigned hw_draw(unsigned op, const void *args, unsigned arglen)
+{
+    struct {
+        uint16_t len, op, arglen;
+        const void *args;
+    } b;
+
+    b.len = GS__VID_DRAW_SIZE;
+    b.op = (uint16_t)op;
+    b.arglen = (uint16_t)arglen;
+    b.args = args;
+    return oodos_callp(GS__VID_DRAW, &b);
+}
+
+static unsigned hw_sprites(unsigned first, unsigned count, const void *entries)
+{
+    struct gs__vid_sprites b;
+
+    b.len = sizeof b;
+    b.first = (uint16_t)first;
+    b.count = (uint16_t)count;
+    b.buf = entries;
+    return oodos_callp(GS__VID_SPRITES, &b);
+}
+
+static unsigned hw_font_open(struct gs__fnt_open *b)
+{
+    b->len = sizeof *b;
+    return oodos_callp(GS__FNT_OPEN, b);
+}
+
+static unsigned hw_font_close(unsigned font) { return oodos_call(GS__FNT_CLOSE, font); }
+
+/* No batched draw call on today's OODOS (O2): batch and sync 0, a list sent a command at a time. */
 static const struct gs__hw hw_oodos = {
     hw_open, hw_close, hw_screen, hw_alloc, hw_free, hw_map, hw_unmap,
-    hw_palset, hw_palget, hw_layer, hw_display, hw_vsync
+    hw_palset, hw_palget, hw_layer, hw_display, hw_vsync,
+    hw_draw, 0, 0, hw_sprites, hw_font_open, hw_font_close
 };
 const struct gs__hw *gs__hw = &hw_oodos;
 
