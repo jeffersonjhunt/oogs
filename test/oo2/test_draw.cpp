@@ -33,8 +33,8 @@ namespace
     // gsg.c's colours, entries 1-4, and entry 0 (the console's black).
     constexpr uint16_t BLACK = 0x0000, RED = 0x0F00, GREEN = 0x00F0, BLUE = 0x000F, YELLOW = 0x0FF0;
     const uint16_t ENTRY[5] = {BLACK, RED, GREEN, BLUE, YELLOW};
-    // GS's errors (gs.h).
-    constexpr long E_BADARG = 2, E_FULL = 5, GS_E_STATE = 130;
+    // GS's own error (gs.h); OODOS's, E_BADARG and E_FULL, are os.h's.
+    constexpr long GS_STATE = 130;
 
     uint32_t rgba(uint16_t c)
     {
@@ -255,9 +255,9 @@ TEST(a_full_list_is_sent_and_goes_on_and_a_kept_one_refuses_and_is_sent_again)
 {
     Gs m;
     m.run("full", "full");
-    CHECK(m.value("keep full") == E_FULL);
+    CHECK(m.value("keep full") == long(E_FULL));
     CHECK(m.value("keep at") == 4); // 64 bytes: four fills of 14
-    CHECK(m.value("keep submit") == E_FULL);
+    CHECK(m.value("keep submit") == long(E_FULL));
     CHECK(m.value("keep count") == 4);
     CHECK(m.value("again") == 0);
     Picture p(W, H);
@@ -275,13 +275,13 @@ TEST(a_list_keeps_its_first_error_for_the_submit_and_stops_where_the_card_refuse
 {
     Gs m;
     m.run("refusals", "refusals");
-    CHECK(m.value("no display") == GS_E_STATE);
-    CHECK(m.value("locked") == GS_E_STATE);
-    CHECK(m.value("flags") == E_BADARG);
-    CHECK(m.value("first") == GS_E_STATE);
-    CHECK(m.value("refused") == E_BADARG); // an I8 picture to an I4 surface: the card's format refusal
-    CHECK(m.value("queued") == GS_E_STATE);
-    CHECK(m.value("kept") == GS_E_STATE);
+    CHECK(m.value("no display") == GS_STATE);
+    CHECK(m.value("locked") == GS_STATE);
+    CHECK(m.value("flags") == long(E_BADARG));
+    CHECK(m.value("first") == GS_STATE);
+    CHECK(m.value("refused") == long(E_BADARG)); // an I8 picture to an I4 surface: the card's format refusal
+    CHECK(m.value("queued") == GS_STATE);
+    CHECK(m.value("kept") == GS_STATE);
     Picture p(W, H);
     p.fill(0, 0, 10, 10, 1);  // before the refusal
     p.fill(40, 0, 10, 10, 3); // the list with a refused queue call, drawn
@@ -381,4 +381,10 @@ TEST(a_tile_world_scrolls_across_the_cards_map_and_shows_the_right_tiles_everywh
         CHECK(wrong == 0);
     }
     m.closed();
+}
+
+int main()
+{
+    std::printf("the test API %s, kit %s\n", ooe::test_api::version_string().c_str(), KIT.c_str());
+    return oodos_test::run_all();
 }
