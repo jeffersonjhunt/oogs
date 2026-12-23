@@ -1,0 +1,18 @@
+# OOGS's tests
+
+The tests run on the emulated OO-2 (ooe-6502), under OODOS: oodos's own test rig (`test/oo2` in oodos) at
+`OODOS_PIN` (the Makefile), given this repository's tests by its `OODOS_OUTSIDE` hook, as oobasic's are.
+
+```
+eval "$(<oocs>/tools/ooe-gate.sh | tail -1)"; export EMU OOE_6502_BUILD     # an ooe-6502 build of its main
+make test-oo2 OODOS=<an oodos checkout> OOE_6502_BUILD=$OOE_6502_BUILD
+```
+
+`make test-oo2` builds `build/oogs.lib` (by oocc at `OOCC_PIN`, 1.11.0, unless `OOCC` names another), takes oodos at
+`OODOS_PIN` by `git archive` from `OODOS` (nothing there changes), and builds the rig with
+[oo2/tests.cmake](oo2/tests.cmake): `GST.816`, the test program ([oo2/progs/gst.c](oo2/progs/gst.c)), linked with
+the library by the same oocc, on a card with OODOS's shell; then runs `gs_` tests (`ONLY`, ctest's `-R`, picks
+others). [oo2/test_core.cpp](oo2/test_core.cpp) types `GST` at the shell with a word for each step and checks what
+it says, the frame's pixels, the card's registers and its memory. Every wait is on a condition: a line said, the card
+idle, a frame drawn. The cases about bitmap 256 WIDE and BANK surfaces boot the kit with the video card's firmware
+1.1 (`oo2/0.15`) as well.

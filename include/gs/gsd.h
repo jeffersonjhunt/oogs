@@ -90,12 +90,13 @@ unsigned gsd_mode(unsigned width, unsigned height);
  *   the screen's size, GS_I8        bitmap 640 (in an 800 x 600 mode, the whole screen)
  *   the screen's size, GS_I1        mono
  *   the screen's size, GS_RGB444    direct 640 (one buffer fits the card; the aperture doesn't take it)
- *   320 x 200 or 240, GS_I8         bitmap 256 WIDE, doubled across the whole 640 (caps GSC_WIDE256)
+ *   320 x 200 or 240, GS_I8         bitmap 256 WIDE, doubled across the whole 640 (caps GSC_WIDE256); a
+ *                                   200-row frame is made 240 rows, the layer's own, the 40 below entry 0
  *   256 x 240, GS_I8                bitmap 256, doubled and centred
  *   512 x 480, GS_I4                bitmap 512, centred
- * Each buffer is cleared (palette entry 0); the front is shown; buffers there were are freed first. A buffer of 64 KB
- * or less is a GSS_BANK surface where the card has BANK. Errors: GS_E_STATE (no display), GS_E_FORMAT, GS_E_BADARG
- * (a count), OODOS's. */
+ * Each buffer is cleared (palette entry 0); the front is shown; buffers there were are freed first. An I8 frame of
+ * 64 KB or less as asked (320 x 200) is a GSS_BANK surface where the card has BANK. Errors: GS_E_STATE (no
+ * display), GS_E_FORMAT, GS_E_BADARG (a count), OODOS's. */
 unsigned gsd_buffers(unsigned count, unsigned width, unsigned height, unsigned format);
 
 /* The frame buffer shown, and the one to draw into (the same one with a single buffer); 0 without buffers. */

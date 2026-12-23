@@ -1,0 +1,203 @@
+/* gs.c: OOGS's core: gs_init and the caps, gs_shutdown, and the hardware layer's table over OODOS's video calls.
+ *
+ * Copyright (c) 2026 Jefferson J. Hunt. MIT licence (LICENSE).
+ */
+#include "gs_int.h"
+
+uint8_t gs__inited;
+struct gs_caps gs__caps;
+
+/* ---- the hardware layer: OODOS's calls ---------------------------------------------------------------------- */
+
+static unsigned hw_open(unsigned mode) { return oodos_call(GS__VID_OPEN, mode); }
+static unsigned hw_close(void) { return oodos_call(GS__VID_CLOSE, 0); }
+static unsigned hw_screen(unsigned mode) { return oodos_call(GS__VID_SCREEN, mode); }
+static unsigned hw_free(unsigned h) { return oodos_call(GS__VID_FREE, h); }
+static unsigned hw_unmap(unsigned h) { return oodos_call(GS__VID_UNMAP, h); }
+static unsigned hw_palset(const struct gs__vid_range *b) { return oodos_callp(GS__VID_PALSET, b); }
+static unsigned hw_palget(const struct gs__vid_range *b) { return oodos_callp(GS__VID_PALGET, b); }
+static unsigned hw_layer(const struct gs__vid_layer *b) { return oodos_callp(GS__VID_LAYER, b); }
+static unsigned hw_display(const struct gs__vid_display *b) { return oodos_callp(GS__VID_DISPLAY, b); }
+
+static unsigned hw_alloc(struct gs__vid_surface *b, unsigned *handle)
+{
+    unsigned e;
+
+    b->len = sizeof *b;
+    e = oodos_callp(GS__VID_ALLOC, b);
+    if (!e)
+        *handle = oodos_a;
+    return e;
+}
+
+static unsigned hw_map(unsigned h, uint32_t *addr)
+{
+    unsigned e = oodos_call(GS__VID_MAP, h);
+
+    if (!e)
+        *addr = (uint32_t)oodos_x << 16 | oodos_a;
+    return e;
+}
+
+/* The card's VSYNC: back at the start of the next vertical blank. */
+static unsigned hw_vsync(void)
+{
+    static const struct {
+        uint16_t len, op, arglen;
+        const void *args;
+    } b = { 10, GS__VOP_VSYNC, 0, 0 };
+
+    return oodos_callp(GS__VID_DRAW, &b);
+}
+
+static const struct gs__hw hw_oodos = {
+    hw_open, hw_close, hw_screen, hw_alloc, hw_free, hw_map, hw_unmap,
+    hw_palset, hw_palget, hw_layer, hw_display, hw_vsync
+};
+const struct gs__hw *gs__hw = &hw_oodos;
+
+/* ---- the caps -------------------------------------------------------------------------------------------------- */
+
+struct os_version {             /* OS_VERSION, as far as group $15 */
+    uint16_t len;
+    uint8_t major, minor;
+    uint16_t build;
+    uint8_t flags, patch, rommaj, rommin;
+    uint16_t recver, ngroups;
+    uint16_t groups[0x16];
+};
+
+struct cards {                  /* OS_CARDS, two bytes an entry: the module and the ID */
+    uint16_t len;
+    uint8_t count, esize;
+    uint8_t entry[15][2];
+};
+
+struct ap_info {                /* AP_INFO, as far as its flags */
+    uint16_t len, flags;
+};
+
+static uint16_t group(const struct os_version *v, unsigned g)
+{
+    return g < v->ngroups && 14u + 2u * g < v->len ? v->groups[g] : 0;
+}
+
+static void read_caps(struct gs_caps *c)
+{
+    static struct os_version v;
+    static struct cards cd;
+    struct gs__vid_info vi;
+    struct gs__vid_mode m;
+    struct ap_info ap;
+    unsigned i, f;
+
+    c->len = sizeof *c;
+    c->version = GS_VERSION;
+
+    v.len = sizeof v;
+    if (!oodos_callp(GS__OS_VERSION, &v)) {
+        c->os_version = oodos_a;
+        c->vid_iface = group(&v, 0x10);
+        c->in_iface = group(&v, 0x12);
+        c->tm_iface = group(&v, 0x13);
+    }
+
+    vi.len = sizeof vi;
+    if (!oodos_callp(GS__VID_INFO, &vi) && vi.len >= sizeof vi && (vi.flags & GS__VIF_CARD)) {
+        c->flags |= GSC_VIDEO;
+        c->vid_fw = (uint16_t)(vi.fwver << 8 | vi.fwver >> 8); /* (the block has the major first) */
+        c->vid_features = vi.features;
+        c->vid_mem = vi.memsize;
+        c->vid_free = vi.free;
+        c->ap_base = vi.aperture;
+        c->ap_size = vi.apsize;
+        f = vi.features >> 8;   /* DP_FEATURES's byte 2, the video class's */
+        if (f & 0x01)
+            c->flags |= GSC_DRAW;
+        if (f & 0x08)
+            c->flags |= GSC_MODES;
+        if (f & 0x10)
+            c->flags |= GSC_CURSOR;
+        if (f & 0x20)
+            c->flags |= GSC_POINTER;
+        if (f & 0x40)
+            c->flags |= GSC_WIDE256;
+        if (f & 0x80)
+            c->flags |= GSC_BANK;
+        if (c->vid_iface >= 6)
+            c->flags |= GSC_RECT;
+        m.len = sizeof m;
+        m.index = GS__VSM_CURRENT;
+        c->modes = oodos_callp(GS__VID_MODE, &m) ? 1 : m.count;
+    }
+
+    /* The USB card at a revision OODOS drives ($B2 on): OS_CARDS (OODOS 2.10). Before it, the input group's being
+     * there says no more than that, so it is taken as the card's. */
+    if (c->in_iface) {
+        cd.len = sizeof cd;
+        cd.esize = 2;
+        if (oodos_callp(GS__OS_CARDS, &cd)) {
+            c->flags |= GSC_INPUT;
+        } else {
+            for (i = 0; i < cd.count && i < 15; ++i)
+                if ((cd.entry[i][1] & 0xF0) == 0xB0 && (cd.entry[i][1] & 0x0F) >= 2)
+                    c->flags |= GSC_INPUT;
+        }
+        if (c->in_iface >= 4)
+            c->flags |= GSC_INWAIT;
+    }
+
+    ap.len = sizeof ap;
+    if (!oodos_callp(GS__AP_INFO, &ap) && ap.len >= 4 && (ap.flags & 1))
+        c->flags |= GSC_OOAP;
+}
+
+/* ---- the calls ----------------------------------------------------------------------------------------------- */
+
+unsigned gs_init(unsigned version, struct gs_caps *caps)
+{
+    const uint8_t *from;
+    uint8_t *to;
+    unsigned n, i;
+
+    if (gs__inited)
+        return GS_E_INIT;
+    if ((version >> 8) != GS_VERSION_MAJOR || (version & 0xFF) > GS_VERSION_MINOR)
+        return GS_E_VERSION;
+    if (caps && caps->len < 2)
+        return GS_E_BADARG;
+
+    to = (uint8_t *)&gs__caps;
+    for (i = 0; i < sizeof gs__caps; ++i)
+        to[i] = 0;
+    read_caps(&gs__caps);
+    gs__time_reset();
+    gs__inited = 1;
+
+    if (caps) {
+        n = caps->len < sizeof gs__caps ? caps->len : sizeof gs__caps;
+        from = (const uint8_t *)&gs__caps;
+        to = (uint8_t *)caps;
+        for (i = 2; i < n; ++i)
+            to[i] = from[i];
+        caps->len = n;
+    }
+    return GS_OK;
+}
+
+const struct gs_caps *gs_caps(void)
+{
+    return gs__inited ? &gs__caps : 0;
+}
+
+unsigned gs_shutdown(void)
+{
+    if (!gs__inited)
+        return GS_E_INIT;
+    gsi_close();
+    gs__surf_free_all();        /* (while the display is held: OODOS frees a surface only then) */
+    if (gs__held)
+        gsd_close();
+    gs__inited = 0;
+    return GS_OK;
+}
