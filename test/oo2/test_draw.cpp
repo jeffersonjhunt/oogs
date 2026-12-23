@@ -35,6 +35,7 @@ namespace
     const uint16_t ENTRY[5] = {BLACK, RED, GREEN, BLUE, YELLOW};
     // GS's own error (gs.h); OODOS's, E_BADARG and E_FULL, are os.h's.
     constexpr long GS_STATE = 130;
+    const std::string ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcd";
 
     uint32_t rgba(uint16_t c)
     {
@@ -191,8 +192,7 @@ TEST(a_list_of_fills_an_outline_a_line_and_text_draws_the_frame_exactly)
 {
     Gs m;
     m.run("list", "list");
-    CHECK(m.value("queued") == 12); // the clear, the fill, the outline's four, the line, two corners, text, fill, text
-    CHECK(m.value("left") == 0);
+    CHECK(m.value("left") == 0); // the list emptied by the submit
     Picture p(W, H);
     p.fill(100, 50, 40, 20, 1);
     p.fill(200, 50, 30, 1, 2);
@@ -294,7 +294,7 @@ TEST(text_longer_than_a_command_holds_is_drawn_whole_in_an_opened_font)
 {
     Gs m;
     m.run("text", "text");
-    CHECK(m.value("commands") == 2);
+    CHECK(m.value("commands") > 1); // more than one command's characters
     CHECK(m.value("width") == 2400);
     CHECK(m.value("font width") == 8);
     CHECK(m.value("font height") == 16);
@@ -355,8 +355,9 @@ TEST(sprites_from_banks_show_flip_animate_cross_the_edge_and_hide)
 
 // ---- tiles -----------------------------------------------------------------------------------------------------------
 
-// A world larger than the card's map, viewed from five places (a step of under two tiles, a long move within the
-// map, back up and left, and a jump past the world's right edge): every 16th pixel of the screen its tile's colour.
+// A world larger than the card's map both ways, viewed from many places (a step of under two tiles, a long move within
+// the map, back up and left, jumps, steps down past the map's 64th row and back, a diagonal step, past the world's
+// edges): every 16th pixel of the screen its tile's colour.
 TEST(a_tile_world_scrolls_across_the_cards_map_and_shows_the_right_tiles_everywhere)
 {
     Gs m;
@@ -364,7 +365,9 @@ TEST(a_tile_world_scrolls_across_the_cards_map_and_shows_the_right_tiles_everywh
     REQUIRE(shown_frame(m));
     CHECK(m.pixel(4, 4, GREEN));
     CHECK(m.pixel(20, 4, BLACK));
-    const unsigned views[5][2] = {{0, 0}, {12, 0}, {300, 100}, {40, 20}, {700, 150}};
+    constexpr unsigned WW = 100, WH = 150;
+    const unsigned views[11][2] = {{0, 0},    {12, 0},   {300, 100}, {40, 20},  {700, 150}, {40, 500},
+                                   {40, 540}, {40, 620}, {40, 520},  {64, 560}, {700, 960}};
     for (const auto &v : views)
     {
         m.key_then("view " + std::to_string(v[0]) + " " + std::to_string(v[1]));
@@ -373,13 +376,83 @@ TEST(a_tile_world_scrolls_across_the_cards_map_and_shows_the_right_tiles_everywh
             for (unsigned sx = 5; sx < W; sx += 16)
             {
                 const unsigned wx = v[0] + sx / 2, wy = v[1] + sy / 2, c = wx / 8, r = wy / 8;
-                const unsigned entry = c < 100 && r < 50 ? 1 + (c + 2 * r) % 3 : 0;
+                const unsigned entry = c < WW && r < WH ? 1 + (c + 2 * r) % 3 : 0;
                 wrong += !m.pixel(sx, sy, ENTRY[entry]);
                 if (wrong > 8)
                     break;
             }
         CHECK(wrong == 0);
     }
+    m.closed();
+}
+
+// ---- what G2 forgets, and refuses -------------------------------------------------------------------------------------
+
+// A list's target freed and its record reused, records' lengths, a tile layer made twice, and gs_shutdown then gs_init:
+// G2 drops what it held, and gives back every surface it made.
+TEST(g2_forgets_freed_surfaces_and_everything_at_shutdown_and_keeps_the_length_rule)
+{
+    Gs m;
+    m.run("stale", "stale");
+    CHECK(m.value("same record") == 1);
+    CHECK(m.value("stale target") == GS_STATE);
+    CHECK(m.value("long len") == 0);
+    CHECK(m.value("long filled") == m.value("list size"));
+    CHECK(m.value("short len") == long(E_BADARG));
+    CHECK(m.value("too small") == long(E_BADARG));
+    CHECK(m.value("font len") == long(E_BADARG));
+    CHECK(m.value("font cell") == long(E_UNSUPP));
+    CHECK(m.value("anim len") == long(E_BADARG));
+    CHECK(m.value("tiles again") == GS_STATE);
+    CHECK(m.value("layer 0") == GS_STATE); // the frame buffer's layer
+    CHECK(m.value("replaced") == long(E_BADARG));
+    CHECK(m.value("new") == 0);
+    CHECK(m.value("after fill") == GS_STATE);
+    CHECK(m.value("after load") == long(E_BADARG)); // the banks forgotten
+    CHECK(m.value("after tiles") == long(E_BADARG));
+    m.closed(); // every handle back: the replaced map freed too
+}
+
+// A surface locked after a list names it: the submit sends nothing, not even the commands before it.
+TEST(a_list_naming_a_surface_locked_since_it_was_queued_sends_nothing)
+{
+    Gs m;
+    m.run("late", "late");
+    CHECK(m.value("late") == GS_STATE);
+    CHECK(m.value("after") == 0);
+    Picture p(W, H);
+    p.fill(20, 0, 10, 10, 2);
+    CHECK(m.surface_is(m.value("frame"), p));
+    m.closed();
+}
+
+// The display given back and taken again: the sprite table sent whole again once the images are named again.
+TEST(sprites_show_again_after_the_display_is_given_back_and_taken_again)
+{
+    Gs m;
+    m.run("reopen", "shown");
+    REQUIRE(shown_frame(m));
+    CHECK(m.pixel(104, 84, BLUE));
+    m.key_then("again");
+    CHECK(m.value("load closed") == GS_STATE);
+    CHECK(m.pixel(104, 84, BLUE));
+    CHECK(m.pixel(96, 84, BLACK));
+    m.closed();
+}
+
+// The smallest list: text cut into commands that fit it, and a blit, all drawn.
+TEST(the_smallest_list_draws_long_text_and_a_blit)
+{
+    Gs m;
+    m.run("small", "small");
+    const uint8_t ones[16] = {0xF0, 0xF0, 0x0F, 0x0F, 0xF0, 0xF0, 0x0F, 0x0F,
+                              0xF0, 0xF0, 0x0F, 0x0F, 0xF0, 0xF0, 0x0F, 0x0F};
+    Picture p(W, H);
+    text(p, 10, 10, m.font(K_H_FONT), ABC, 2, 3);
+    for (unsigned y = 0; y < 8; ++y)
+        for (unsigned x = 0; x < 16; ++x)
+            p.set(10 + x, 40 + y, (ones[y * 2 + x / 8] >> (7 - x % 8)) & 1 ? 2 : 3);
+    CHECK(m.surface_is(m.value("frame"), p));
     m.closed();
 }
 

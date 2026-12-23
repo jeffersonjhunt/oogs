@@ -41,8 +41,6 @@
  * Copyright (c) 2026 Jefferson J. Hunt. MIT licence (LICENSE).
  */
 #include <gs.h>
-#include <gs/gsl.h>
-#include <gs/gsp.h>
 #include <oodos.h>
 
 #define OS_EXIT_   0x0001u
@@ -230,6 +228,8 @@ static void full(void)
 
     start();
     screen();
+    l.len = sizeof l;
+    k.len = sizeof k;
     check("init", gsl_init(&l, small_buf, sizeof small_buf, 0));
     check("select", gsl_select(&l));
     check("begin", gsl_begin(0));
@@ -305,6 +305,7 @@ static void text(void)
     screen();
     s = surface(2400, 16, GS_I8);
     sayn("surface", s->handle);
+    f.len = sizeof f;
     check("font", gsp_font_open("OO Term", 8, 16, &f));
     sayn("font", f.handle);
     sayn("font width", f.width);
@@ -354,6 +355,7 @@ static void sprites(void)
     check("attr", gsp_attr(0, GSP_FRONT | GSP_HFLIP));
     check("flip", gsp_flip());
     wait_key("flipped");
+    a.len = sizeof a;
     a.images = frames;
     a.count = 4;
     a.ticks = 2;
@@ -377,7 +379,9 @@ static void sprites(void)
 }
 
 static uint8_t tile_pixels[4 * 64];
-static uint16_t world[100 * 50];
+#define WORLD_W 100u
+#define WORLD_H 150u
+static uint16_t world[WORLD_W * WORLD_H];
 
 static void view(struct gsp_tilemap *t, unsigned x, unsigned y)
 {
@@ -402,19 +406,166 @@ static void tiles(void)
         tile_pixels[i] = (uint8_t)(i / 64u);
     ts = surface(8, 32, GS_I8);
     check("upload", gst_upload(ts, rect(0, 0, 8, 32), tile_pixels, 0));
+    t.len = sizeof t;
     check("tiles", gsp_tiles(&t, 1, ts, GSP_T8BPP | GSP_MAPW64 | GSP_MAPH64));
     check("put", gsp_tile_put(&t, 0, 0, GSP_TILE(2)));
     wait_key("tile put");
-    for (r = 0; r < 50; ++r)
-        for (c = 0; c < 100; ++c)
-            world[r * 100u + c] = GSP_TILE(1 + (c + 2 * r) % 3);
-    check("world", gsp_world(&t, world, 100, 50));
+    for (r = 0; r < WORLD_H; ++r)
+        for (c = 0; c < WORLD_W; ++c)
+            world[r * WORLD_W + c] = GSP_TILE(1 + (c + 2 * r) % 3);
+    check("world", gsp_world(&t, world, WORLD_W, WORLD_H));
     view(&t, 0, 0);
     view(&t, 12, 0);
     view(&t, 300, 100);
     view(&t, 40, 20);
-    view(&t, 700, 150);
+    view(&t, 700, 150);         /* a jump, past the world's right edge */
+    view(&t, 40, 500);          /* a jump down */
+    view(&t, 40, 540);          /* steps down, the map's rows wrapping past its 64th */
+    view(&t, 40, 620);
+    view(&t, 40, 520);          /* and back up */
+    view(&t, 64, 560);          /* a diagonal step */
+    view(&t, 700, 960);         /* the world's bottom right, past both edges */
     check("free", gsp_tiles_free(&t));
+    closed();
+}
+
+/* Records reused, lens, a second tile layer, and gs_shutdown and gs_init: G2 forgets what it held. */
+static void stale(void)
+{
+    struct {
+        struct gsl_list l;
+        uint8_t more[8];
+    } big;
+    struct gsl_list l;
+    struct gsp_font f;
+    struct gsp_anim a;
+    struct gsp_tilemap t, t0, t2;
+    gss_surface *s, *s2, *ts, *img;
+    static const uint16_t one[1] = { 0 };
+
+    start();
+    screen();
+    s = surface(16, 16, GS_I8);
+    check("begin", gsl_begin(s));
+    check("free", gss_free(s));
+    s2 = surface(16, 16, GS_I8);
+    sayn("same record", s2 == s);
+    sayn("stale target", gsl_fill(0, 0, 4, 4, 1));
+    check("free2", gss_free(s2));
+
+    big.l.len = sizeof big;
+    sayn("long len", gsl_init(&big.l, small_buf, sizeof small_buf, 0));
+    sayn("long filled", big.l.len);
+    sayn("list size", sizeof(struct gsl_list));
+    l.len = sizeof l - 2u;
+    sayn("short len", gsl_init(&l, small_buf, sizeof small_buf, 0));
+    l.len = sizeof l;
+    sayn("too small", gsl_init(&l, small_buf, GSL_MIN - 1u, 0));
+    f.len = 0;
+    sayn("font len", gsp_font_open("OO Term", 8, 16, &f));
+    f.len = sizeof f;
+    sayn("font cell", gsp_font_open("OO Term", 9, 16, &f));
+    check("bank", gsp_bank(0, 0, 8, 8, 8, 1, 0));
+    a.len = 0;
+    a.images = one;
+    a.count = 1;
+    a.ticks = 1;
+    a.flags = 0;
+    sayn("anim len", gsp_play(0, &a));
+
+    ts = surface(8, 32, GS_I8);
+    t.len = sizeof t;
+    check("tiles", gsp_tiles(&t, 1, ts, GSP_T8BPP | GSP_MAPW64 | GSP_MAPH64));
+    sayn("tiles again", gsp_tiles(&t, 1, ts, GSP_T8BPP | GSP_MAPW64 | GSP_MAPH64));
+    t0.len = sizeof t0;
+    sayn("layer 0", gsp_tiles(&t0, 0, ts, GSP_T8BPP));
+    t2.len = sizeof t2;
+    check("tiles2", gsp_tiles(&t2, 1, ts, GSP_T8BPP));
+    sayn("replaced", gsp_tile_put(&t, 0, 0, GSP_TILE(1)));
+    sayn("new", gsp_tile_put(&t2, 0, 0, GSP_TILE(1)));
+
+    img = surface(256, 1, GS_I8);
+    check("images", gsp_images(img, 0));
+    check("shutdown", gs_shutdown());
+    start();
+    screen();
+    sayn("after fill", gsl_fill(0, 0, 1, 1, 1));
+    sayn("after load", gsp_load(0, 0, 1, small_image));
+    sayn("after tiles", gsp_tile_put(&t2, 0, 0, GSP_TILE(1)));
+    wait_key("stale");
+    closed();
+}
+
+/* A surface locked after a list names it: the submit sends nothing. */
+static void late(void)
+{
+    gss_surface *img;
+
+    start();
+    screen();
+    img = surface(8, 8, GS_I8);
+    check("begin", gsl_begin(0));
+    check("fill", gsl_fill(0, 0, 10, 10, 1));
+    check("target", gsl_target(img));
+    check("fill img", gsl_fill(0, 0, 8, 8, 2));
+    check("target back", gsl_target(0));
+    check("lock", gss_lock(img, 0));
+    sayn("late", gsl_submit(GSL_WAIT));
+    check("unlock", gss_unlock(img));
+    check("begin2", gsl_begin(0));
+    check("fill2", gsl_fill(20, 0, 10, 10, 2));
+    sayn("after", gsl_submit(GSL_WAIT));
+    wait_key("late");
+    closed();
+}
+
+/* The sprites after the display is given back and taken again. */
+static void reopen(void)
+{
+    gss_surface *img;
+    unsigned k;
+
+    start();
+    screen();
+    img = surface(256, 16, GS_I8);
+    for (k = 0; k < 256; ++k)
+        images[0][k] = 3;
+    check("bank", gsp_bank(0, 0, 16, 16, 8, 1, 0));
+    check("images", gsp_images(img, 0));
+    check("load", gsp_load(0, 0, 1, images));
+    check("set", gsp_set(0, 0, 0, 50, 40, GSP_FRONT));
+    check("flip", gsp_flip());
+    wait_key("shown");
+    check("close", gsd_close());
+    screen();
+    sayn("load closed", gsp_load(0, 0, 1, images));
+    check("images again", gsp_images(img, 0));
+    check("flip again", gsp_flip());
+    wait_key("again");
+    closed();
+}
+
+/* A list of GSL_MIN bytes: text cut to fit, a blit, all drawn. */
+static uint8_t min_buf[GSL_MIN];
+
+static void small(void)
+{
+    struct gsl_list l;
+    gss_surface *mono;
+
+    start();
+    screen();
+    mono = surface(16, 8, GS_I1);
+    check("upload1", gst_upload(mono, rect(0, 0, 16, 8), ones, 0));
+    l.len = sizeof l;
+    check("init", gsl_init(&l, min_buf, sizeof min_buf, 0));
+    check("select", gsl_select(&l));
+    check("begin", gsl_begin(0));
+    check("text", gsl_text(10, 10, 0, 2, 3, 0, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcd"));
+    check("expand", gsl_blit(mono, rect(0, 0, 16, 8), 10, 40, GSL_EXPAND, 0, 2, 3));
+    check("submit", gsl_submit(GSL_WAIT));
+    check("select own", gsl_select(0));
+    wait_key("small");
     closed();
 }
 
@@ -436,6 +587,14 @@ int main(int argc, char **argv)
         sprites();
     else if (same(w, "tiles"))
         tiles();
+    else if (same(w, "stale"))
+        stale();
+    else if (same(w, "late"))
+        late();
+    else if (same(w, "reopen"))
+        reopen();
+    else if (same(w, "small"))
+        small();
     else
         say("what?");
     return 0;

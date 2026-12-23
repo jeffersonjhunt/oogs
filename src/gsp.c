@@ -22,6 +22,47 @@ static uint16_t simage[GSP_SPRITES];    /* image, */
 static const struct gsp_anim *anim[GSP_SPRITES];        /* animation, its place and its frames there */
 static uint16_t apos[GSP_SPRITES], atick[GSP_SPRITES];
 static uint8_t adone[GSP_SPRITES];
+static gss_surface *layer_map[2];       /* the map of the tile layer GS made on each layer, or 0 */
+
+void gs__sprites_freed(gss_surface *s)
+{
+    if (images == s)
+        images = 0;
+    if (layer_map[0] == s)
+        layer_map[0] = 0;
+    if (layer_map[1] == s)
+        layer_map[1] = 0;
+}
+
+void gs__sprites_reset(void)
+{
+    unsigned n, i;
+
+    for (n = 0; n < GSP_SPRITES; ++n) {
+        for (i = 0; i < 8; ++i)
+            tab[n][i] = 0;
+        sbank[n] = 0;
+        simage[n] = 0;
+        anim[n] = 0;
+        apos[n] = atick[n] = 0;
+        adone[n] = 0;
+    }
+    for (i = 0; i < GSP_BANKS; ++i)
+        banks[i].count = 0;
+    lo = GSP_SPRITES;
+    hi = 0;
+    images = 0;
+    layer_map[0] = layer_map[1] = 0;
+}
+
+/* The display taken afresh: OODOS's sprite table every entry off, no image surface. The shadow goes again whole at
+ * the next send; the images are named again by gsp_images. */
+void gs__sprites_opened(void)
+{
+    lo = 0;
+    hi = GSP_SPRITES - 1u;
+    images = 0;
+}
 
 static void changed(unsigned n)
 {
@@ -55,6 +96,7 @@ unsigned gsp_bank(unsigned bank, unsigned offset, unsigned w, unsigned h, unsign
 
     if (bank >= GSP_BANKS || wc < 0 || hc < 0 || (bpp != 4 && bpp != 8) || !count)
         return GS_E_BADARG;
+    gs__draw_hooks();
     bytes = (unsigned)((unsigned long)w * h * bpp / 8u);
     units = (bytes + 255u) >> 8;
     if ((unsigned long)offset + (unsigned long)units * count > 0x8000ul)   /* (the entry's 15 bits) */
@@ -83,6 +125,7 @@ unsigned gsp_images(gss_surface *s, unsigned flags)
         return GS_E_BADARG;
     if (!gs__held)
         return GS_E_STATE;
+    gs__draw_hooks();
     d.len = sizeof d;
     d.which = GS__VDW_SPRITES | GS__VDW_SPRIMG;
     d.flags = s ? (uint16_t)(GS__VDF_SPRITES | (flags & GSP_FULL ? GS__VDF_FULL : 0)) : 0;
@@ -221,7 +264,7 @@ unsigned gsp_play(unsigned n, const struct gsp_anim *a)
     if (n >= GSP_SPRITES)
         return GS_E_BADARG;
     if (a) {
-        if (!a->images || !a->count || !a->ticks || (a->flags & ~GSP_LOOP))
+        if (a->len < sizeof *a || !a->images || !a->count || !a->ticks || (a->flags & ~GSP_LOOP))
             return GS_E_BADARG;
         for (i = 0; i < a->count; ++i)
             if (a->images[i] >= banks[sbank[n]].count)
@@ -285,7 +328,7 @@ unsigned gsp_send(void)
         return GS_E_STATE;
     if (lo > hi)
         return GS_OK;
-    e = gs__hwd->sprites(lo, hi - lo + 1u, tab[lo]);
+    e = gs__hw->sprites(lo, hi - lo + 1u, tab[lo]);
     if (!e) {
         lo = GSP_SPRITES;
         hi = 0;
@@ -316,6 +359,12 @@ const uint8_t *gsp_entry(unsigned n)
 
 #define TILE_FLAGS (GSP_T16 | GSP_T8BPP | GSP_MAPW64 | GSP_MAPH64)
 
+/* `t` holds a map GS made, still the surface it made (not freed since, its record not another's). */
+static int is_map(const struct gsp_tilemap *t)
+{
+    return t && t->len >= sizeof *t && t->map && gs__surf_gen(t->map) == t->gen;
+}
+
 unsigned gsp_tiles(struct gsp_tilemap *t, unsigned layer, gss_surface *tiles, unsigned flags)
 {
     struct gsd_screen sc;
@@ -325,17 +374,22 @@ unsigned gsp_tiles(struct gsp_tilemap *t, unsigned layer, gss_surface *tiles, un
 
     if (!gs__inited)
         return GS_E_INIT;
-    if (!t || layer > 1 || !tiles || !tiles->handle || (flags & ~TILE_FLAGS))
+    if (!t || t->len < sizeof *t || layer > 1 || !tiles || gs__surf_gen(tiles) == GS__NO_GEN ||
+        (flags & ~TILE_FLAGS))
         return GS_E_BADARG;
     sc.len = sizeof sc;
     e = gsd_info(&sc);
     if (e)
         return e;
+    if (is_map(t) || (layer == 0 && sc.buffers))
+        return GS_E_STATE;
+    gs__draw_hooks();
     cols = flags & GSP_MAPW64 ? 64u : 32u;
     rows = flags & GSP_MAPH64 ? 64u : 32u;
     e = gss_alloc(cols * 2u, rows, GS_I8, GSS_CLEAR | (gs__caps.flags & GSC_BANK ? GSS_BANK : GSS_MAPPABLE), &map);
     if (e)
         return e;
+    l.len = sizeof l;
     l.which = GSD_W_ON | GSD_W_CONFIG | GSD_W_MAP | GSD_W_TILE | GSD_W_SCROLL | GSD_W_PALOFS;
     l.on = 1;
     l.config = (uint16_t)(GSD_TILE | flags);
@@ -349,6 +403,9 @@ unsigned gsp_tiles(struct gsp_tilemap *t, unsigned layer, gss_surface *tiles, un
         gss_free(map);
         return e;
     }
+    if (layer_map[layer])
+        gss_free(layer_map[layer]);     /* (the layer's tile layer before: its record no longer a map) */
+    layer_map[layer] = map;
     t->len = sizeof *t;
     t->layer = (uint16_t)layer;
     t->config = l.config;
@@ -363,12 +420,8 @@ unsigned gsp_tiles(struct gsp_tilemap *t, unsigned layer, gss_surface *tiles, un
     t->world_w = t->world_h = 0;
     t->col0 = t->row0 = 0;
     t->x = t->y = 0;
+    t->gen = gs__surf_gen(map);
     return GS_OK;
-}
-
-static int is_map(const struct gsp_tilemap *t)
-{
-    return t && t->len == sizeof *t && t->map && t->map->handle;
 }
 
 unsigned gsp_tiles_free(struct gsp_tilemap *t)
@@ -380,8 +433,11 @@ unsigned gsp_tiles_free(struct gsp_tilemap *t)
     if (!is_map(t))
         return GS_E_BADARG;
     e = gsd_show(t->layer, 0);
-    if (!e)
+    if (!e) {
+        if (layer_map[t->layer] == t->map)
+            layer_map[t->layer] = 0;
         e = gss_free(t->map);
+    }
     if (!e) {
         t->map = 0;
         t->world = 0;
@@ -541,17 +597,20 @@ unsigned gsp_font_open(const char *name, unsigned w, unsigned h, struct gsp_font
 
     if (!gs__inited)
         return GS_E_INIT;
-    if (!name || !f || w > 8u || h > 16u)
+    if (!name || !f || f->len < sizeof *f)
         return GS_E_BADARG;
+    if (w > 8u || h > 16u)
+        return GS_E_UNSUPP;     /* (as OODOS says it of a cell a text layer can't hold) */
     b.name = name;
     b.width = (uint8_t)w;
     b.height = (uint8_t)h;
     b.font = 0;
     b.fwidth = b.fheight = 0;
     b.flags = 0;
-    e = gs__hwd->font_open(&b);
+    e = gs__hw->font_open(&b);
     if (e)
         return e;
+    f->len = sizeof *f;
     f->handle = b.font;
     f->width = b.fwidth;
     f->height = b.fheight;
@@ -564,11 +623,11 @@ unsigned gsp_font_close(struct gsp_font *f)
 
     if (!gs__inited)
         return GS_E_INIT;
-    if (!f)
+    if (!f || f->len < sizeof *f)
         return GS_E_BADARG;
     if (!f->handle)
         return GS_OK;           /* (the console's) */
-    e = gs__hwd->font_close(f->handle);
+    e = gs__hw->font_close(f->handle);
     if (!e)
         f->handle = 0;
     return e;
@@ -576,6 +635,7 @@ unsigned gsp_font_close(struct gsp_font *f)
 
 void gsp_font_console(struct gsp_font *f)
 {
+    f->len = sizeof *f;
     f->handle = 0;
     f->width = 8;
     f->height = 16;

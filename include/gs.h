@@ -2,7 +2,8 @@
  *
  * The core, prefix gs_: the version, the caps, the errors, gs_init and gs_shutdown. A program includes this file
  * alone: it brings the modules' headers (gs/gsd.h display, gs/gss.h surfaces, gs/gst.h transfers, gs/gsi.h input
- * and timing) after it. docs/reference.md is the reference for every call.
+ * and timing, gs/gsl.h draw lists, gs/gsp.h sprites, tiles and fonts) after it. docs/reference.md and
+ * docs/drawing.md are the reference for every call.
  *
  * The rules every call keeps:
  *
@@ -39,6 +40,9 @@
 #define GS_E_UNSUPP    0x0017u /* the card can't do that */
 #define GS_E_NODEV     0x0018u /* no such card */
 #define GS_E_APERTURE  0x0019u /* no room in the aperture, even with every unlocked surface unmapped */
+#define GS_E_NOFUNC    0x0001u /* OODOS has no such call: no font manager before OODOS 2.9 */
+#define GS_E_BADNAME   0x0011u /* a font's name over 55 characters */
+#define GS_E_BADFONT   0x001Au /* not a font OODOS loads */
 /* GS's own: */
 #define GS_E_VERSION   0x0080u /* gs_init: built for a GS this one isn't (another major, a later minor) */
 #define GS_E_INIT      0x0081u /* gs_init not called, or called twice */
@@ -112,5 +116,7 @@ unsigned gs_shutdown(void);
 #include "gs/gsd.h"
 #include "gs/gst.h"
 #include "gs/gsi.h"
+#include "gs/gsl.h"
+#include "gs/gsp.h"
 
 #endif

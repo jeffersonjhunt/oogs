@@ -2,9 +2,17 @@
  *
  * Sprites: the card's 64, drawn from one surface of images. GS keeps a shadow of the sprite table: the gsp_ calls
  * change the shadow, at no OODOS call, and gsp_send gives the card the entries changed, in one call (VID_SPRITES),
- * once a frame. On today's OODOS (2.14) it is sent at the flip: gsp_flip is gsd_flip then gsp_send, the entries
- * reaching the card at the start of the vertical blank that shows the new frame. When OODOS has vertical blank
- * events (O3, oodos issue 199) GS sends them in the blank itself.
+ * once a frame. On today's OODOS (2.14) it is sent at the flip, as near the blank as GS can: gsp_flip is gsd_flip
+ * then gsp_send, so the entries go just after the flip's wait for the vertical blank returns, early in the blank
+ * that shows the new frame, but not certainly within it (a busy machine may delay the call past the blank's end, and
+ * a sprite then moves a little down the frame). With gsd_interval(0) the flip doesn't wait for the blank, and the
+ * sprites lead the frame they belong to by up to a frame. When OODOS has vertical blank events (O3, oodos issue 199)
+ * GS sends them in the blank itself.
+ *
+ * The display taken afresh (gsd_mode after gsd_close): OODOS gives a sprite table with every entry off and no image
+ * surface, so GS marks every entry to be sent again and forgets the image surface: gsp_images again before
+ * gsp_load (GS_E_STATE until then). The same when the image surface is freed, or at gs_shutdown, which also forgets
+ * the banks, the shadow and the animations.
  *
  * A sprite's image is one of a bank's: a run of same-sized images in the image surface, each starting on a 256-byte
  * boundary, as the card finds them. The easy image surface is 256 pixels wide at GS_I8: each of its rows is one of
@@ -31,11 +39,6 @@
 #include <stdint.h>
 #include "../gs.h"           /* gs_rect, gss_surface: gs.h first, whichever a program includes */
 
-/* OODOS's errors these calls pass through, besides gs.h's (numbered as OODOS numbers them). */
-#define GS_E_NOFUNC   0x0001u /* OODOS has no such call: no font manager before OODOS 2.9 */
-#define GS_E_BADNAME  0x0011u /* a font's name over 55 characters */
-#define GS_E_BADFONT  0x001Au /* not a font OODOS loads */
-
 /* ---- sprites -------------------------------------------------------------------------------------------------- */
 
 #define GSP_SPRITES  64u     /* the card's sprites; 0 is in front of 1, and so on */
@@ -56,6 +59,7 @@
 
 /* An animation: images of one bank, each shown for `ticks` frames. */
 struct gsp_anim {
+    uint16_t len;      /* the record's bytes (sizeof), set by the program: GS reads this much */
     const uint16_t *images; /* the bank's image numbers, in order */
     uint16_t count;    /* how many */
     uint16_t ticks;    /* frames each is shown, 1 at least */
@@ -99,8 +103,9 @@ unsigned gsp_attr(unsigned n, unsigned attr);
 unsigned gsp_hide(unsigned n);
 unsigned gsp_hide_all(void);
 
-/* Play animation `a` on sprite n from its first image (the record is the program's and must stay while it plays);
- * 0 stops it, the image as it is. */
+/* Play animation `a` on sprite n from its first image (the record is the program's, its len set, and must stay
+ * while it plays); 0 stops it, the image as it is. Errors: GS_E_BADARG (a len short of the record, an image past
+ * the sprite's bank). */
 unsigned gsp_play(unsigned n, const struct gsp_anim *a);
 
 /* 1 while sprite n plays an animation (a GSP_LOOP one always; another until its last image has had its ticks). */
@@ -113,7 +118,7 @@ unsigned gsp_animate(unsigned frames);
  * GS_E_STATE (no display), OODOS's. */
 unsigned gsp_send(void);
 
-/* gsd_flip, then gsp_send: the sprites changed with the frame. */
+/* gsd_flip, then gsp_send: the sprites changed with the frame, as near its blank as today's OODOS allows (above). */
 unsigned gsp_flip(void);
 
 /* Every entry sent again at the next gsp_send (after the display is taken again, say). */
@@ -139,7 +144,7 @@ const uint8_t *gsp_entry(unsigned n);
 
 /* A tile layer, as gsp_tiles sets it up: read its fields, never write them. */
 struct gsp_tilemap {
-    uint16_t len;      /* this record's bytes, as gsp_tiles filled it */
+    uint16_t len;      /* in: the record's room (sizeof), set before gsp_tiles; out: the bytes it filled */
     uint16_t layer;    /* 0 or 1 */
     uint16_t config;   /* the layer's CONFIG: GSD_TILE and the GSP_T and GSP_MAP bits */
     uint16_t tile;     /* a tile's side, 8 or 16 */
@@ -157,15 +162,19 @@ struct gsp_tilemap {
     uint16_t row0;     /* its first row */
     uint16_t x;        /* the view's top left, in the world's pixels (gsp_view) */
     uint16_t y;
+    uint16_t gen;      /* GS's: which surface `map` is (a map freed meanwhile is no longer this one) */
 };
 
-/* A tile layer on `layer` (0 or 1, the frame buffers' layer 0 being theirs while there are buffers) showing a map
- * of `tiles` (a surface: tile n at n x its bytes, row by row) with `flags`. GS makes the map (a surface, cleared:
- * every entry tile 0) and shows the layer, scrolled to 0, 0. Errors: GS_E_STATE (no display), GS_E_BADARG,
+/* A tile layer on `layer` (0 or 1) showing a map of `tiles` (a surface: tile n at n x its bytes, row by row) with
+ * `flags`. `t->len` is set first to the record's room, sizeof(struct gsp_tilemap) or more. GS makes the map (a
+ * surface, cleared: every entry tile 0) and shows the layer, scrolled to 0, 0. A tile layer GS made on that layer
+ * before is replaced: its map freed, its record no longer a map (GS_E_BADARG). Errors: GS_E_STATE (no display; `t`
+ * holds a map still, gsp_tiles_free it first; layer 0 while there are frame buffers, which are its), GS_E_BADARG,
  * gss_alloc's, gsd_layer's. */
 unsigned gsp_tiles(struct gsp_tilemap *t, unsigned layer, gss_surface *tiles, unsigned flags);
 
-/* The layer hidden and its map freed. */
+/* The layer hidden and its map freed. A map freed otherwise (a later gsp_tiles on its layer, gs_shutdown, the
+ * display given back) leaves `t` no longer a map: the tile calls refuse it (GS_E_BADARG). */
 unsigned gsp_tiles_free(struct gsp_tilemap *t);
 
 /* An entry of the card's map, at column `col`, row `row` (within cols x rows). Through the aperture. */
@@ -186,13 +195,16 @@ unsigned gsp_world(struct gsp_tilemap *t, const uint16_t *world, unsigned w, uns
 
 /* Scroll the world so the view's top left is its pixel (x, y): the rows and columns that come into view put in the
  * card's map (a step of a tile or two costs a row or column of entries; a jump, the whole map), then the layer
- * scrolled. Errors: GS_E_STATE (no world), gss_lock's, gsd_layer's. */
+ * scrolled. A jump is slow for now: up to 4,096 entries, each through the aperture with a 32-bit multiply for its
+ * place in the world, so a game that jumps (a new level, a teleport) does it between frames. Errors: GS_E_STATE (no
+ * world), gss_lock's, gsd_layer's. */
 unsigned gsp_view(struct gsp_tilemap *t, unsigned x, unsigned y);
 
 /* ---- fonts ---------------------------------------------------------------------------------------------------- */
 
 /* A font, for gsl_text. 0 in place of one is the console's. */
 struct gsp_font {
+    uint16_t len;      /* the record's bytes (sizeof): set by gsp_font_open and gsp_font_console */
     uint16_t handle;   /* the card's: OODOS's font number, or 0 the console's */
     uint8_t width;     /* its cell, in pixels: the card draws each character 8 across whatever its width */
     uint8_t height;
@@ -200,7 +212,8 @@ struct gsp_font {
 
 /* Open a font installed on the system volume by its family and cell (`name` "Gohufont", w 8, h 14; 0 x 0: 8 x 16),
  * or a PSF2 file by its path (a name holding ':' or '/'; 0 x 0: its own), into *f (OODOS's FNT_OPEN). Cells up to
- * 8 x 16. Errors: OODOS's (GS_E_NOFUNC before OODOS 2.9, GS_E_NOTFOUND, GS_E_BADFONT, GS_E_UNSUPP, GS_E_BADNAME). */
+ * 8 x 16 (GS_E_UNSUPP over that, as OODOS says it). `f->len` is set first, sizeof(struct gsp_font) or more. Errors:
+ * GS_E_BADARG, OODOS's (GS_E_NOFUNC before OODOS 2.9, GS_E_NOTFOUND, GS_E_BADFONT, GS_E_UNSUPP, GS_E_BADNAME). */
 unsigned gsp_font_open(const char *name, unsigned w, unsigned h, struct gsp_font *f);
 
 /* Close it (OODOS closes what a program leaves open, however it ends). The console's needs no close. */

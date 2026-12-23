@@ -14,6 +14,7 @@
 static gss_surface tab[NSURF];
 static uint32_t stamp[NSURF];   /* when each was last locked: the least recent is unmapped first */
 static uint32_t clock_;
+static uint16_t gen[NSURF];     /* each record's generation: one more each time it is cleared */
 
 static int slot(const gss_surface *s)
 {
@@ -83,7 +84,28 @@ static unsigned free_one(gss_surface *s, unsigned card)
     s->flags = 0;
     s->locks = 0;
     s->addr = 0;
+    ++gen[s - tab];
     return e;
+}
+
+uint16_t gs__surf_gen(const gss_surface *s)
+{
+    unsigned i;
+
+    for (i = 0; i < NSURF; ++i)
+        if (s == &tab[i])
+            return tab[i].handle ? gen[i] : GS__NO_GEN;
+    return GS__NO_GEN;
+}
+
+gss_surface *gs__surf_find(unsigned handle)
+{
+    unsigned i;
+
+    for (i = 0; i < NSURF; ++i)
+        if (tab[i].handle && tab[i].handle == handle)
+            return &tab[i];
+    return 0;
 }
 
 unsigned gss_free(gss_surface *s)

@@ -1,55 +1,32 @@
 /* gsl.c: OOGS's draw lists: the card's draw commands queued in a buffer, in the form VID_DRAW takes their arguments,
- * and sent at gsl_submit. Fills, copies and blits are clipped here, so that a negative coordinate draws what lies
- * inside; lines and text the card clips itself.
+ * and sent at gsl_submit through the hardware layer (gs__hw's draw, or its batch once OODOS has one). Fills, copies
+ * and blits are clipped here, so that a negative coordinate draws what lies inside; lines and text the card clips
+ * itself. Also G2's hooks, through which G1 says a surface is freed, GS shut down or the display taken afresh.
  *
  * Copyright (c) 2026 Jefferson J. Hunt. MIT licence (LICENSE).
  */
 #include "gs_draw.h"
 
-/* ---- the hardware layer's drawing entries: OODOS's calls ---------------------------------------------------- */
+/* ---- the hooks ------------------------------------------------------------------------------------------------ */
 
-static unsigned hw_draw(unsigned op, const void *args, unsigned arglen)
+static void freed(gss_surface *s)
 {
-    struct {
-        uint16_t len, op, arglen;
-        const void *args;
-    } b;
-
-    b.len = GS__VID_DRAW_SIZE;
-    b.op = (uint16_t)op;
-    b.arglen = (uint16_t)arglen;
-    b.args = args;
-    return oodos_callp(GS__VID_DRAW, &b);
+    gs__lists_freed(s);
+    gs__sprites_freed(s);
 }
 
-static unsigned hw_sprites(unsigned first, unsigned count, const void *entries)
+static void shutdown(void)
 {
-    struct gs__vid_sprites b;
-
-    b.len = sizeof b;
-    b.first = (uint16_t)first;
-    b.count = (uint16_t)count;
-    b.buf = entries;
-    return oodos_callp(GS__VID_SPRITES, &b);
+    gs__lists_reset();
+    gs__sprites_reset();
 }
 
-static unsigned hw_font_open(struct gs__fnt_open *b)
+void gs__draw_hooks(void)
 {
-    b->len = sizeof *b;
-    return oodos_callp(GS__FNT_OPEN, b);
+    gs__hooks.freed = freed;
+    gs__hooks.shutdown = shutdown;
+    gs__hooks.opened = gs__sprites_opened;
 }
-
-static unsigned hw_font_close(unsigned font)
-{
-    return oodos_call(GS__FNT_CLOSE, font);
-}
-
-/* No batched call on today's OODOS (O2, oodos issue 200): batch and sync are 0, and a list goes a command at a
- * time. */
-static const struct gs__hw_draw hwd_oodos = {
-    hw_draw, 0, 0, hw_sprites, hw_font_open, hw_font_close
-};
-const struct gs__hw_draw *gs__hwd = &hwd_oodos;
 
 /* ---- the lists ---------------------------------------------------------------------------------------------- */
 
@@ -66,15 +43,45 @@ static struct gsl_list *list(void)
         own.len = sizeof own;
         own.size = OWN_SIZE;
         own.buf = own_buf;
+        own.gen = GS__NO_GEN;
         cur = &own;
+        gs__draw_hooks();
     }
     return cur;
 }
 
+void gs__lists_freed(gss_surface *s)
+{
+    if (own.target == s)
+        own.target = 0;
+    if (cur && cur->target == s)
+        cur->target = 0;
+}
+
+void gs__lists_reset(void)
+{
+    cur = &own;
+    own.used = own.count = own.flags = own.error = 0;
+    own.target = 0;
+}
+
+/* A list sent by a batch that may still be drawing waited for, so that its buffer may change. */
+static void settle(struct gsl_list *l)
+{
+    if (l->flags & GS__LF_INFLIGHT) {
+        if (gs__hw->sync)
+            gs__hw->sync();
+        l->flags &= (uint16_t)~GS__LF_INFLIGHT;
+    }
+}
+
 unsigned gsl_init(struct gsl_list *l, void *buf, unsigned size, unsigned flags)
 {
-    if (!l || !buf || size < 16u || (flags & ~GSL_KEEP))
+    if (!l || l->len < sizeof *l || !buf || size < GSL_MIN || (flags & ~GSL_KEEP))
         return GS_E_BADARG;
+    list();
+    if (l->buf && l->size >= GSL_MIN)
+        settle(l);              /* (a list made before, perhaps still being drawn) */
     l->len = sizeof *l;
     l->size = (uint16_t)size;
     l->used = 0;
@@ -83,15 +90,17 @@ unsigned gsl_init(struct gsl_list *l, void *buf, unsigned size, unsigned flags)
     l->error = 0;
     l->target = 0;
     l->buf = (uint8_t *)buf;
+    l->gen = GS__NO_GEN;
     return GS_OK;
 }
 
 unsigned gsl_select(struct gsl_list *l)
 {
-    if (l && l->len != sizeof *l)
+    if (l && (l->len < sizeof *l || !l->buf || l->size < GSL_MIN))
         return GS_E_BADARG;     /* (not made by gsl_init) */
     list();
     cur = l ? l : &own;
+    settle(cur);
     return GS_OK;
 }
 
@@ -108,9 +117,10 @@ unsigned gsl_target(gss_surface *s)
         return GS_E_STATE;
     if (!s)
         s = gsd_back();
-    if (!s || !s->handle)
+    if (!s || gs__surf_gen(s) == GS__NO_GEN)
         return GS_E_STATE;
     list()->target = s;
+    cur->gen = gs__surf_gen(s);
     return GS_OK;
 }
 
@@ -120,6 +130,7 @@ unsigned gsl_begin(gss_surface *s)
 
     if (e)
         return e;
+    settle(cur);
     cur->used = 0;
     cur->count = 0;
     cur->error = 0;
@@ -134,19 +145,53 @@ static unsigned note(unsigned e)
     return e;
 }
 
-/* Every command of list `l`, in order; the first refusal stops it. */
-static unsigned send(const struct gsl_list *l, unsigned flags)
+/* Every surface list `l` names is GS's and not locked: the card takes each back from the aperture. */
+static unsigned check_surfaces(const struct gsl_list *l)
+{
+    const uint8_t *p = l->buf;
+    const uint8_t *end = p + l->used;
+    const gss_surface *s;
+
+    for (; p < end; p += GS__CMD_HEAD + p[1]) {
+        if (p[1] < 2)
+            continue;           /* (VSYNC: none) */
+        s = gs__surf_find(p[2] | p[3] << 8);
+        if (!s || s->locks)
+            return GS_E_STATE;
+        if (p[0] == GS__VOP_COPY || p[0] == GS__VOP_BLIT) {
+            s = gs__surf_find(p[8] | p[9] << 8);
+            if (!s || s->locks)
+                return GS_E_STATE;
+        }
+    }
+    return GS_OK;
+}
+
+/* Every command of list `l`, in order; the first refusal stops it. Nothing is sent if a surface it names is locked
+ * or gone. */
+static unsigned send(struct gsl_list *l, unsigned flags)
 {
     const uint8_t *p = l->buf;
     const uint8_t *end = p + l->used;
     unsigned e;
 
+    if (!gs__held)
+        return GS_E_STATE;
+    if (!(gs__caps.flags & GSC_DRAW))
+        return GS_E_UNSUPP;
     if (!l->used)
         return GS_OK;
-    if (gs__hwd->batch)
-        return gs__hwd->batch(l->buf, l->used, l->count, flags);
+    e = check_surfaces(l);
+    if (e)
+        return e;
+    if (gs__hw->batch) {
+        e = gs__hw->batch(l->buf, l->used, l->count, flags);
+        if (!e && (flags & GSL_NOWAIT))
+            l->flags |= GS__LF_INFLIGHT;
+        return e;
+    }
     while (p < end) {
-        e = gs__hwd->draw(p[0], p + GS__CMD_HEAD, p[1]);
+        e = gs__hw->draw(p[0], p + GS__CMD_HEAD, p[1]);
         if (e)
             return e;
         p += GS__CMD_HEAD + p[1];
@@ -162,12 +207,13 @@ static uint8_t *room(unsigned op, unsigned n)
     uint8_t *p;
 
     fail = GS_OK;
-    if ((unsigned)l->used + GS__CMD_HEAD + n > l->size) {
+    settle(l);
+    if (GS__CMD_HEAD + n > (unsigned)(l->size - l->used)) {
         if ((l->flags & GSL_KEEP) || GS__CMD_HEAD + n > l->size) {
             fail = note(GS_E_FULL);
             return 0;
         }
-        note(gs__caps.flags & GSC_DRAW ? send(l, GSL_WAIT) : GS_E_UNSUPP);
+        note(send(l, GSL_WAIT));
         l->used = 0;
         l->count = 0;
     }
@@ -179,18 +225,19 @@ static uint8_t *room(unsigned op, unsigned n)
     return p + GS__CMD_HEAD;
 }
 
-/* A queue call's checks: GS up, a list begun, every surface named not locked. */
+/* A queue call's checks: GS up, a list begun on a surface that is still the one it named, every surface named not
+ * locked. */
 static unsigned ready(const gss_surface *src)
 {
     if (!gs__inited)
         return GS_E_INIT;
     list();
-    if (!cur->target || !cur->target->handle)
+    if (!cur->target || gs__surf_gen(cur->target) != cur->gen)
         return note(GS_E_STATE);
+    if (src && gs__surf_gen(src) == GS__NO_GEN)
+        return note(GS_E_BADARG);
     if (cur->target->locks || (src && src->locks))
         return note(GS_E_STATE);
-    if (src && !src->handle)
-        return note(GS_E_BADARG);
     return GS_OK;
 }
 
@@ -375,7 +422,7 @@ unsigned gsl_textn(int x, int y, const struct gsp_font *font, unsigned fg, unsig
 {
     unsigned handle = font ? font->handle : 0;
     unsigned height = font ? font->height : 16;
-    unsigned k, i;
+    unsigned k, i, most;
     uint8_t *p;
     unsigned e;
 
@@ -384,9 +431,12 @@ unsigned gsl_textn(int x, int y, const struct gsp_font *font, unsigned fg, unsig
     e = ready(0);
     if (e)
         return e;
+    most = cur->size - GS__CMD_HEAD - GS__TEXT_HEAD;    /* (the most characters one command in this list holds) */
+    if (most > GS__TEXT_MAX)
+        most = GS__TEXT_MAX;
     while (n) {
-        k = n < GS__TEXT_MAX ? n : GS__TEXT_MAX;
-        p = room(GS__VOP_TEXT, 15 + k);
+        k = n < most ? n : most;
+        p = room(GS__VOP_TEXT, GS__TEXT_HEAD + k);
         if (!p)
             return fail;
         put16(p, cur->target->handle);
@@ -399,7 +449,7 @@ unsigned gsl_textn(int x, int y, const struct gsp_font *font, unsigned fg, unsig
         put16(p + 12, bg);
         p[14] = (uint8_t)k;
         for (i = 0; i < k; ++i)
-            p[15 + i] = (uint8_t)s[i];
+            p[GS__TEXT_HEAD + i] = (uint8_t)s[i];
         s += k;
         n -= k;
         x += (int)(k * 8u);
@@ -438,17 +488,13 @@ unsigned gsl_submit(unsigned flags)
     if (flags & ~GSL_NOWAIT)
         return GS_E_BADARG;
     l = list();
-    if (!gs__held)
-        e = GS_E_STATE;
-    else if (!(gs__caps.flags & GSC_DRAW))
-        e = GS_E_UNSUPP;
-    else
-        e = send(l, flags);
+    settle(l);
+    e = send(l, flags);
     if (l->error)
         e = l->error;
     l->error = 0;
     if (!(l->flags & GSL_KEEP)) {
-        l->used = 0;
+        l->used = 0;            /* (a batch still drawing it: the next change to the list waits first) */
         l->count = 0;
     }
     return e;
@@ -458,5 +504,10 @@ unsigned gsl_wait(void)
 {
     if (!gs__inited)
         return GS_E_INIT;
-    return gs__hwd->sync ? gs__hwd->sync() : GS_OK;
+    if (gs__hw->sync)
+        gs__hw->sync();
+    own.flags &= (uint16_t)~GS__LF_INFLIGHT;
+    if (cur)
+        cur->flags &= (uint16_t)~GS__LF_INFLIGHT;
+    return GS_OK;
 }
