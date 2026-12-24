@@ -35,6 +35,7 @@ struct gsi_event {
 #define GSI_EV_GAME    3u
 #define GSI_EV_DEVICE  4u
 #define GSI_EV_PAD     5u
+#define GSI_EV_SOUND   6u    /* the sound card's, while GS holds it (gs/gsn.h's struct gsn_event) */
 #define GSI_EF_UP      0x01u /* a key let go (else pressed) */
 #define GSI_EF_REPEAT  0x02u /* the keyboard's repeat of a key held */
 #define GSI_EF_CHAR    0x04u /* ch holds a character */

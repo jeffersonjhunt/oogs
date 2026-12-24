@@ -1,13 +1,15 @@
 # OOGS transfers: DMA from memory and from files
 
-This part of the reference covers G3: rectangles moved between a program's memory and a surface by DMA or through
-the aperture, and surfaces loaded straight from files (`gst_`, `<gs/gst.h>`, brought by `<gs.h>`). It builds on G1's
-surfaces ([reference.md](reference.md)). The header says the same of each call, beside its declaration; where the two
-differ, that is a fault to fix. The rules every call keeps are G1's.
+This part of the reference covers G3: rectangles moved between a program's memory and a surface by DMA or through the
+aperture, and surfaces loaded straight from files (`gst_`, `<gs/gst.h>`, brought by `<gs.h>`). It builds on G1's
+surfaces ([reference.md](reference.md)), and says how G4's sounds reach the sound card too ([sound.md](sound.md)). The
+header says the same of each call, beside its declaration; where the two differ, that is a fault to fix. The rules every
+call keeps are G1's.
 
 - [How data moves on the OO-2](#how-data-moves-on-the-oo-2)
 - [From memory: gst_upload and gst_download](#from-memory-gst_upload-and-gst_download)
 - [From a file: gst_fload and gst_fload_path](#from-a-file-gst_fload-and-gst_fload_path)
+- [Sound's loads and streams: SND_LOAD and SND_FLOAD](#sounds-loads-and-streams-snd_load-and-snd_fload)
 - [The times measured](#the-times-measured)
 
 ## How data moves on the OO-2
@@ -80,7 +82,8 @@ will then be one `FS_READ`, DMA as above.
 
 **C's `fread()` is slower.** It reads into its stream's own buffer and then copies from that buffer into the
 program's memory, so the CPU copies every byte, and it makes more, smaller reads: about 133 ms for the same 64 KB
-(oocc issue 177). For bulk data (levels, pictures, sounds), call `FS_READ` into a large buffer, as above. Keep
+(oocc issue 177). For bulk data the program reads itself (levels, maps), call `FS_READ` into a large buffer, as above;
+pictures and sounds bound for a card can go there from the file without it (below). Keep
 `fread()` for small, scattered reads.
 
 **Loading straight to the video card.** Data on its way to the card needn't pass through the program at all:
@@ -93,6 +96,11 @@ program's memory, so the CPU copies every byte, and it makes more, smaller reads
 - **Through the aperture:** the CPU stores each byte into the card's memory, mapped at `$F00000`. This takes about
   104 ms for 64 KB. Use it for small or scattered changes, and for drawing pixel by pixel into a locked surface.
 
+**Loading straight to the sound card.** The same holds for sound: a sample, a piece of music or a stream's chunk goes
+from a file to the card by `SND_FLOAD` (GS's `gsn_sample_fload`, `gsn_music_fload`, `gsn_stream_ffeed`), never through
+the program's memory, or from memory by `SND_LOAD`
+([Sound's loads and streams](#sounds-loads-and-streams-snd_load-and-snd_fload)).
+
 **Which to use when:**
 
 | The job | Use | 64 KB takes |
@@ -100,6 +108,7 @@ program's memory, so the CPU copies every byte, and it makes more, smaller reads
 | A picture, a sheet or a screen from a file, saved in the surface's layout | `gst_fload` / `gst_fload_path` | about 57 ms (cached file), 140 ms (first read) |
 | The same, when the program has memory to spare and wants it fastest | `FS_READ` into memory (large reads), then `gst_upload` | about 23 ms (cached); about 109 ms on a first read (105 ms to read, then 4 ms) |
 | A frame drawn in the program's memory (DOOM's way) | `gst_upload`: DMA | about 4 ms |
+| A sound from a file: a sample, a MOD, a stream's chunks | `gsn_sample_fload`, `gsn_music_fload`, `gsn_stream_ffeed` | |
 | Data the program reads itself (a level, a map) | `FS_READ` in large reads | about 19 ms |
 | Small changes, a few rows, pixel work | a locked surface (`gss_lock`) and plain stores, or `gst_upload` (GS picks the aperture for small ones) | |
 | A tile or sprite cut from a wider picture in memory (an atlas) | `gst_upload` with the picture's pitch: GS uses the aperture for rows under 384 bytes | about 1.5 ms a 64 x 64 tile |
@@ -194,6 +203,57 @@ The surface must not be locked (`GS_E_STATE`), because the load takes it out of 
 A read error part way through is `GS_E_IO`. Some of the bytes are in the surface then, how many unknown (OODOS says
 the count only on success, and `*loaded` is 0), and the file's position is wherever the reads stopped. A surface that
 DMA moved, or a load or a transfer that failed, is out of the aperture after (`GSS_MAPPED` clear).
+
+## Sound's loads and streams: SND_LOAD and SND_FLOAD
+
+
+G4's sound ([sound.md](sound.md)) moves its bytes the same ways. The sound card has no aperture: everything a program
+plays reaches the card by **DMA**, on the card's channel, and GS's sound loads never copy a byte through the CPU.
+There are two ways in, and every GS load has both:
+
+| From | GS's calls | OODOS's | What moves the bytes |
+|---|---|---|---|
+| the program's memory | `gsn_sample_load`, `gsn_music_load`, `gsn_stream_feed` | `SND_LOAD` | DMA from the program's buffer, anywhere in RAM below `$F00000` (it may cross banks) |
+| a file the program has open | `gsn_sample_fload`, `gsn_music_fload`, `gsn_stream_ffeed` | `SND_FLOAD` | OODOS reads the file a piece at a time (4 KB) into a buffer of its own and moves each piece by DMA |
+
+**Load from a file whenever the sound is on a disk.** `SND_FLOAD` is what makes a file load cheap: the program
+doesn't read the file (no `FS_READ` into its own memory, no buffer of its own), and the sound may be larger than the
+program's memory, since only OODOS's buffer holds any of it, a piece at a time. A sample, a MOD or a stream's chunk of
+any size loads the same way, on any volume, OOFS or CP/M. The file handle is OODOS's (`FS_OPEN`'s), open for reading;
+the load starts at the file's position and leaves it past the bytes loaded, so a stream's chunks can come from one
+file, a call each:
+
+```c
+struct oodos_fs_open o = { sizeof o, FSO_READ, "SOUNDS:/SPEECH.RAW" };
+struct oodos_fs_seek k = { sizeof k, 0, 0, FSS_END };
+uint32_t room, left, n;
+
+oodos_callp(FS_OPEN, &o);               /* the handle in oodos_a */
+fh = oodos_a;
+k.handle = fh;
+oodos_callp(FS_SEEK, &k);               /* its length, in oodos_x and oodos_a */
+left = (uint32_t)oodos_x << 16 | oodos_a;
+k.whence = FSS_SET;
+oodos_callp(FS_SEEK, &k);               /* and back to its start */
+...
+if (left && gsn_stream_need(s, &room)) {
+    n = left < room ? left : room;      /* the last chunk: what remains */
+    if (n > CHUNK)
+        n = CHUNK;
+    if (!gsn_stream_ffeed(s, fh, n, 0)) /* the next chunk, by DMA from the file */
+        left -= n;
+    if (!left)
+        gsn_stream_end(s);
+}
+```
+
+A chunk over the room the card said is refused (`GS_E_BADARG`) before OODOS is asked, and a load that fails leaves
+the need standing, so the chunk can be sent again. **The file's position after a failure:** a load refused before a
+byte is read (no bytes from the position, a length past the end, a handle not open) leaves it where it was; a read
+error part way, or the card's refusal of what came, leaves it wherever the reads stopped, so seek back before trying
+again.
+
+A load from memory is for sound the program makes or changes itself, or has in memory already.
 
 ## The times measured
 

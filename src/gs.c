@@ -88,12 +88,62 @@ static unsigned hw_write(const struct gs__vid_rect *b) { return oodos_callp(GS__
 static unsigned hw_read(const struct gs__vid_rect *b) { return oodos_callp(GS__VID_READ, b); }
 static unsigned hw_fload(struct gs__vid_fload *b) { return oodos_callp(GS__VID_FLOAD, b); }
 
+/* (G4) The sound card, by OODOS's sound group. */
+static unsigned hw_snd_open(void) { return oodos_call(GS__SND_OPEN, 0); }
+static unsigned hw_snd_close(void) { return oodos_call(GS__SND_CLOSE, 0); }
+static unsigned hw_snd_free(unsigned obj) { return oodos_call(GS__SND_FREE, obj); }
+
+/* SND_LOAD, or with `file` (a handle, 1 up) SND_FLOAD: the block's from, length and result filled by the caller
+ * but for SND_FLOAD's file. *obj (may be 0) the new object (A). */
+static unsigned hw_snd_load(struct gs__snd_load *b, unsigned file, unsigned *obj)
+{
+    unsigned e;
+
+    b->len = sizeof *b;
+    if (file) {
+        b->from.f.file = (uint16_t)file;
+        b->from.f.zero = 0;
+    }
+    e = oodos_callp(file ? GS__SND_FLOAD : GS__SND_LOAD, b);
+    if (!e && obj)
+        *obj = oodos_a;
+    return e;
+}
+
+static unsigned hw_snd_cmd(unsigned op, const void *args, unsigned arglen, void *res, unsigned *reslen,
+                           unsigned *a)
+{
+    struct {
+        uint16_t len, op, arglen;
+        const void *args;
+        void *res;
+        uint16_t reslen;
+    } b;
+    unsigned e;
+
+    b.len = 16;
+    b.op = (uint16_t)op;
+    b.arglen = (uint16_t)arglen;
+    b.args = args;
+    b.res = res;
+    b.reslen = (uint16_t)(res && reslen ? *reslen : 0);
+    e = oodos_callp(GS__SND_CMD, &b);
+    if (!e) {
+        if (a)
+            *a = oodos_a;
+        if (reslen)
+            *reslen = b.reslen;
+    }
+    return e;
+}
+
 /* No batched draw call on today's OODOS (O2): batch and sync 0, a list sent a command at a time. */
 static const struct gs__hw hw_oodos = {
     hw_open, hw_close, hw_screen, hw_alloc, hw_free, hw_map, hw_unmap,
     hw_palset, hw_palget, hw_layer, hw_display, hw_vsync,
     hw_draw, 0, 0, hw_sprites, hw_font_open, hw_font_close,
-    hw_write, hw_read, hw_fload
+    hw_write, hw_read, hw_fload,
+    hw_snd_open, hw_snd_close, hw_snd_load, hw_snd_free, hw_snd_cmd
 };
 const struct gs__hw *gs__hw = &hw_oodos;
 
@@ -129,6 +179,7 @@ static void read_caps(struct gs_caps *c)
     static struct cards cd;
     struct gs__vid_info vi;
     struct gs__vid_mode m;
+    struct gs__snd_info si;
     struct ap_info ap;
     unsigned i, f;
 
@@ -141,6 +192,7 @@ static void read_caps(struct gs_caps *c)
         c->vid_iface = group(&v, 0x10);
         c->in_iface = group(&v, 0x12);
         c->tm_iface = group(&v, 0x13);
+        c->snd_iface = group(&v, 0x11);
     }
 
     vi.len = sizeof vi;
@@ -186,6 +238,18 @@ static void read_caps(struct gs_caps *c)
         }
         if (c->in_iface >= 4)
             c->flags |= GSC_INWAIT;
+    }
+
+    /* (G4) The sound card: SND_INFO, which any program may ask. */
+    if (c->snd_iface) {
+        si.len = sizeof si;
+        if (!oodos_callp(GS__SND_INFO, &si) && si.len >= 24 && (si.flags & GS__SNF_CARD)) {
+            c->flags |= GSC_SOUND;
+            c->snd_fw = (uint16_t)(si.fwver << 8 | si.fwver >> 8);    /* (the block has the major first) */
+            c->snd_features = (uint16_t)(si.features | (unsigned)si.features2 << 8);
+            c->snd_mem = si.memsize;
+            c->snd_free = si.free;
+        }
     }
 
     ap.len = sizeof ap;
@@ -241,6 +305,8 @@ unsigned gs_shutdown(void)
 {
     if (!gs__inited)
         return GS_E_INIT;
+    if (gs__hooks.snd_shutdown)  /* (G4) the sound card first: its events come by the input device */
+        gs__hooks.snd_shutdown();
     gsi_close();
     if (gs__held)
         gs__frames_drop();

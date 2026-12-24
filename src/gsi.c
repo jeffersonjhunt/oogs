@@ -2,6 +2,11 @@
  * in OODOS's input queue (IN_READ), which are kept in a ring for gsi_event; the clock is OODOS's TM_MS; the frame
  * counter counts gsd_flip's flips; the pace is a due time for each frame, waited for (TM_SLEEP) before the flip.
  *
+ * (G4) While gsn holds the sound card, the input device the program opened carries the card's events too
+ * (INK_SOUND); GS never opens the device for them alone. They may be read between polls (gs__in_pump, from gsn's
+ * calls): the card's go to gsn at once, and every event read then is held in `pend` until gsi_poll applies it, so
+ * the area and gsi_event's ring change only at the poll, as G1 has it.
+ *
  * Copyright (c) 2026 Jefferson J. Hunt. MIT licence (LICENSE).
  */
 #include "gs_int.h"
@@ -11,13 +16,20 @@ uint32_t gs__frames;
 #define INK_KEY    0x01u
 #define INK_MOUSE  0x02u
 #define INK_DEVICE 0x08u
+#define INK_SOUND  0x20u
 #define INO_TAKE   0x0100u
+#define IEK_SOUND  6u
 
 #define RING 64u                /* events kept for gsi_event */
 #define BATCH 8u                /* events read a call */
 
 static struct gsi_state st;
 static uint8_t opened;
+static uint16_t open_kinds;     /* (G4) IN_OPEN's kinds, the program's (INK_SOUND apart) */
+static uint8_t snd_want;        /* (G4) gsn holds the sound card: its events wanted */
+#define PEND 64u                /* (G4) events read between polls, for the next: OODOS's queue's size */
+static struct gsi_event pend[PEND];
+static uint8_t pended, pend_lost;
 static struct gsi_event ring[RING];
 static uint8_t head, kept, ring_lost;
 static struct gsi_event batch[BATCH];
@@ -142,10 +154,14 @@ unsigned gsi_open(unsigned kinds)
         a |= INK_MOUSE;
     if (!(kinds & GSI_SHARE))
         a |= INO_TAKE;
+    open_kinds = (uint16_t)(a & 0xFFu);
+    if (snd_want)
+        a |= INK_SOUND;
     e = oodos_call(GS__IN_OPEN, a);
     if (e)
         return e;
     opened = 1;
+    pended = pend_lost = 0;
     st.len = sizeof st;
     st.flags = GSI_SF_OPEN;
     clear_keys();
@@ -153,6 +169,10 @@ unsigned gsi_open(unsigned kinds)
     st.wheel = 0;
     head = kept = ring_lost = 0;
     read_status();
+    /* (G4) The card's events from here (turned on, OODOS drops what the card had before): a stream's NEED still
+     * outstanding is found from the card's state. */
+    if (snd_want && gs__hooks.snd_lost)
+        gs__hooks.snd_lost();
     return GS_OK;
 }
 
@@ -162,12 +182,28 @@ unsigned gsi_close(void)
         return GS_E_INIT;
     if (!opened)
         return GS_E_STATE;
+    if (snd_want)
+        gs__in_pump();          /* (G4) the card's events waiting, to gsn first: a NEED among them kept */
     opened = 0;
     st.flags = 0;
     clear_keys();
     st.mods = st.buttons = 0;
     kept = 0;
+    pended = 0;
     return oodos_call(GS__IN_CLOSE, 0);
+}
+
+unsigned gs__in_sound(unsigned on)
+{
+    snd_want = (uint8_t)(on != 0);
+    if (!opened)
+        return GS_OK;
+    return oodos_call(GS__IN_ENABLE, open_kinds | (on ? INK_SOUND : 0u));
+}
+
+unsigned gs__in_events(void)
+{
+    return opened && snd_want;
 }
 
 static int16_t clamp(int32_t v, unsigned n)
@@ -231,9 +267,51 @@ static void take(const struct gsi_event *e)
     keep(e);
 }
 
-unsigned gsi_poll(struct gsi_state *in)
+/* Every event waiting read. The sound card's go to gsn; in a poll (`now`) the rest are applied to the area, else
+ * held, with the card's, for the next poll. 0, or IN_READ's error. */
+static unsigned pump(unsigned now)
 {
     struct in_read r;
+    unsigned i, e;
+
+    if (!opened)
+        return GS_OK;
+    do {
+        r.len = sizeof r;
+        r.flags = 0;
+        r.buf = batch;
+        r.max = BATCH;
+        r.done = 0;
+        e = oodos_callp(GS__IN_READ, &r);
+        if (e)
+            return e;
+        for (i = 0; i < r.done; ++i) {
+            const struct gsi_event *ev = &batch[i];
+
+            if (snd_want) {
+                if ((ev->flags & GSI_EF_LOST) && gs__hooks.snd_lost)
+                    gs__hooks.snd_lost();
+                if (ev->kind == IEK_SOUND && gs__hooks.snd_event)
+                    gs__hooks.snd_event(ev);
+            }
+            if (now)
+                take(ev);
+            else if (pended < PEND)
+                pend[pended++] = *ev;
+            else
+                pend_lost = 1;  /* (taken as a loss at the poll: the keys read afresh) */
+        }
+    } while (r.done == BATCH);
+    return GS_OK;
+}
+
+unsigned gs__in_pump(void)
+{
+    return pump(0);
+}
+
+unsigned gsi_poll(struct gsi_state *in)
+{
     const uint8_t *from = (const uint8_t *)&st;
     uint8_t *to = (uint8_t *)in;
     unsigned e, i, n;
@@ -250,18 +328,18 @@ unsigned gsi_poll(struct gsi_state *in)
     st.flags &= (uint16_t)~GSI_SF_LOST;
     st.dx = st.dy = 0;
     st.wheel = 0;
-    do {
-        r.len = sizeof r;
-        r.flags = 0;
-        r.buf = batch;
-        r.max = BATCH;
-        r.done = 0;
-        e = oodos_callp(GS__IN_READ, &r);
-        if (e)
-            return e;
-        for (i = 0; i < r.done; ++i)
-            take(&batch[i]);
-    } while (r.done == BATCH);
+    for (i = 0; i < pended; ++i)        /* (G4) those read since the last poll, first */
+        take(&pend[i]);
+    pended = 0;
+    if (pend_lost) {
+        pend_lost = 0;
+        clear_keys();
+        read_status();
+        st.flags |= GSI_SF_LOST;
+    }
+    e = pump(1);
+    if (e)
+        return e;
     st.ms = gsi_ms();
     st.frame = gs__frames;
     if (in) {

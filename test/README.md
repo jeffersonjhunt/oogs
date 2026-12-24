@@ -27,3 +27,9 @@ reaches the card runs only when asked, and prints the times, checking none of th
 ```
 OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-build/test_gs_xfer
 ```
+
+G4's sound is [oo2/test_sound.cpp](oo2/test_sound.cpp) with `GSN.816` ([oo2/progs/gsn.c](oo2/progs/gsn.c)), at the
+main screen's shell (the card's events come by the input device, which is the main screen's; some steps run in the
+polled mode, without it). It listens to the card's output by the test API's taps (each side's loudest sample over so
+many frames, and a stream's own frames), reads the card's store, and loads `SYSTEM:/GSNBIG.SMP`, a sample of 144 KB,
+and `SYSTEM:/GSNSTRM.RAW`, a stream's file, that [oo2/mkbig.py](oo2/mkbig.py) makes for the card.

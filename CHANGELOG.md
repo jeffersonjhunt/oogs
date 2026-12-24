@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **G4, sound** (oogs#8), over OODOS's sound group (interface 3), every call by OOCC's calling convention
+  ([docs/sound.md](docs/sound.md)):
+  - **the card** (`gsn_`): `gsn_open` takes it, one program at a time, `GS_E_HELD` if another holds it;
+    `gsn_close` and `gs_shutdown` give it back; the caps say what it has (`GSC_SOUND`, `snd_iface`, `snd_fw`,
+    `snd_features`, `snd_mem`, `snd_free`, the caps record grown at its end); the master volumes and the mix;
+  - **effects:** a sample loaded once with its format (`struct gsn_sample`), played on a free voice with its
+    volume, pan, pitch and priority; stopped; `gsn_playing` by the card's own events (a one-shot's taken as done
+    after events are lost);
+  - **music:** MODs, `.sid` tunes and note blocks, one piece at a time: played (the last stopped first, of any
+    kind), paused, resumed, stopped, their volume and state;
+  - **streams:** PCM or MP3 in chunks, each sent when the card asks (its `NEED` event), never by the clock; a chunk
+    over the room refused, and a failed one leaves the need standing;
+  - **loads by DMA:** from memory (`SND_LOAD`) and from an open file (`SND_FLOAD`, the `_fload` and `_ffeed`
+    calls), so a sound larger than the program's memory loads as a small one does; "Sound's loads and streams"
+    in [docs/transfers.md](docs/transfers.md) says which to use;
+  - **two modes, by the input device:** GS never takes it for sound; while the program has it open the card's
+    events come through it (and to `gsi_event` as `GSI_EV_SOUND`, `struct gsn_event`), else GS polls the card's
+    state; `gsn_events` says which, and moving between them at `gsi_open` and `gsi_close` loses no stream's need;
+  - **the input area still changes only at `gsi_poll`:** events read between polls (by `gsn_poll`, `gsn_wait`,
+    `gsn_play`) wait for it;
+  - the hardware layer's sound entries in the one table; GSN.816 and test_sound on the emulated OO-2.
 - **G3, DMA transfers, from memory and from files** (oogs#7), every call by OOCC's calling convention, OOCC 1.11.0 or
   later:
   - **from memory:** `gst_upload` and `gst_download` move a rectangle by DMA (OODOS 2.14's `VID_WRITE` and
