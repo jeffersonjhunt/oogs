@@ -84,12 +84,16 @@ static unsigned hw_font_open(struct gs__fnt_open *b)
 }
 
 static unsigned hw_font_close(unsigned font) { return oodos_call(GS__FNT_CLOSE, font); }
+static unsigned hw_write(const struct gs__vid_rect *b) { return oodos_callp(GS__VID_WRITE, b); }
+static unsigned hw_read(const struct gs__vid_rect *b) { return oodos_callp(GS__VID_READ, b); }
+static unsigned hw_fload(struct gs__vid_fload *b) { return oodos_callp(GS__VID_FLOAD, b); }
 
 /* No batched draw call on today's OODOS (O2): batch and sync 0, a list sent a command at a time. */
 static const struct gs__hw hw_oodos = {
     hw_open, hw_close, hw_screen, hw_alloc, hw_free, hw_map, hw_unmap,
     hw_palset, hw_palget, hw_layer, hw_display, hw_vsync,
-    hw_draw, 0, 0, hw_sprites, hw_font_open, hw_font_close
+    hw_draw, 0, 0, hw_sprites, hw_font_open, hw_font_close,
+    hw_write, hw_read, hw_fload
 };
 const struct gs__hw *gs__hw = &hw_oodos;
 
@@ -214,6 +218,7 @@ unsigned gs_init(unsigned version, struct gs_caps *caps)
         return GS_E_UNSUPP;
     gs__time_reset();
     gs__display_reset();
+    gs__xfer_reset();
     gs__inited = 1;
 
     if (caps) {

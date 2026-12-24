@@ -16,3 +16,12 @@ others). [oo2/test_core.cpp](oo2/test_core.cpp) types `GST` at the shell with a 
 it says, the frame's pixels, the card's registers and its memory. Every wait is on a condition: a line said, the card
 idle, a frame drawn. The cases about bitmap 256 WIDE and BANK surfaces boot the kit with the video card's firmware
 1.1 (`oo2/0.15`) as well.
+
+G2's drawing is [oo2/test_draw.cpp](oo2/test_draw.cpp) with `GSG.816` ([oo2/progs/gsg.c](oo2/progs/gsg.c)); G3's
+transfers are [oo2/test_xfer.cpp](oo2/test_xfer.cpp) with `GSX.816` ([oo2/progs/gsx.c](oo2/progs/gsx.c)) and the files
+[oo2/mkdata.py](oo2/mkdata.py) makes, in `SYSTEM:/GS` on the tests' card. Its measurement of how a 64 KB surface
+reaches the card runs only when asked, and prints the times, checking none of them:
+
+```
+OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-build/test_gs_xfer
+```

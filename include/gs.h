@@ -1,9 +1,9 @@
 /* gs.h: OOGS, One Off Graphics & Sound ("GS"), the OO-2's library for games and multimedia programs.
  *
  * The core, prefix gs_: the version, the caps, the errors, gs_init and gs_shutdown. A program includes this file
- * alone: it brings the modules' headers (gs/gsd.h display, gs/gss.h surfaces, gs/gst.h transfers, gs/gsi.h input
- * and timing, gs/gsl.h draw lists, gs/gsp.h sprites, tiles and fonts) after it. docs/reference.md and
- * docs/drawing.md are the reference for every call.
+ * alone: it brings the modules' headers (gs/gsd.h display, gs/gss.h surfaces, gs/gst.h transfers and file loads,
+ * gs/gsi.h input and timing, gs/gsl.h draw lists, gs/gsp.h sprites, tiles and fonts) after it. docs/reference.md,
+ * docs/drawing.md and docs/transfers.md are the reference for every call.
  *
  * The rules every call keeps:
  *
@@ -43,6 +43,9 @@
 #define GS_E_NOFUNC    0x0001u /* OODOS has no such call: no font manager before OODOS 2.9 */
 #define GS_E_BADNAME   0x0011u /* a font's name over 55 characters */
 #define GS_E_BADFONT   0x001Au /* not a font OODOS loads */
+#define GS_E_ISDIR     0x0010u /* gst_fload: a folder's handle, not a file's */
+/* gst_fload_path passes FS_OPEN's errors through too: GS_E_NOTFOUND (no such file), and the file group's others
+ * (the OODOS 2.x Programmer's Guide, chapter 5). */
 /* GS's own: */
 #define GS_E_VERSION   0x0080u /* gs_init: built for a GS this one isn't (another major, a later minor) */
 #define GS_E_INIT      0x0081u /* gs_init not called, or called twice */
@@ -89,8 +92,8 @@ struct gs_caps {
 #define GSC_POINTER  0x0010u /* its mouse pointer (byte 2 bit 5) */
 #define GSC_WIDE256  0x0020u /* bitmap 256's WIDE: 320 across (byte 2 bit 6) */
 #define GSC_BANK     0x0040u /* surfaces held at a 64 KB bank's start of the aperture (byte 2 bit 7) */
-#define GSC_RECT     0x0080u /* OODOS moves rectangles by DMA (VID_WRITE, VID_READ: video interface 6); GS uses
-                              * them from G3 */
+#define GSC_RECT     0x0080u /* OODOS moves rectangles by DMA (VID_WRITE, VID_READ: video interface 6, OODOS
+                              * 2.14): gst_upload and gst_download use them (gs/gst.h) */
 #define GSC_INPUT    0x0100u /* OODOS's input group: the USB card's keyboard and mouse can be opened */
 #define GSC_INWAIT   0x0200u /* IN_WAIT (input interface 4) */
 #define GSC_OOAP     0x0400u /* an OO-AP is fitted (OODOS 2.14's AP_INFO) */

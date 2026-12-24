@@ -3,8 +3,9 @@
 OOGS ("GS") is a static library a program links: `build/oogs.lib`, with the headers in `include/`. A program includes
 `<gs.h>` alone, which brings the modules' headers. This reference covers G1: the core (`gs_`), the display (`gsd_`),
 surfaces (`gss_`), transfers (`gst_`), and input and timing (`gsi_`); [drawing.md](drawing.md) covers G2: draw lists
-(`gsl_`) and sprites, tiles and fonts (`gsp_`). The headers say the same of each call, beside
-its declaration; where the two differ, that is a fault to fix.
+(`gsl_`) and sprites, tiles and fonts (`gsp_`); [transfers.md](transfers.md) covers G3: transfers by DMA, loads from
+files, and how data moves on the OO-2. The headers say the same of each call, beside its declaration; where the two
+differ, that is a fault to fix.
 
 - [Building a program with GS](#building-a-program-with-gs)
 - [The rules every call keeps](#the-rules-every-call-keeps)
@@ -278,11 +279,12 @@ crosses a bank at most once; `gst_copy` crosses it whole).
 `unsigned gst_download(gss_surface *s, const struct gs_rect *r, void *dst, unsigned pitch)`: rectangle `r` of the
 surface written from, or read into, the program's memory, its rows `pitch` bytes apart there (0: packed, each row its
 width in the format). The rectangle lies inside the surface, and on I1 and I4 starts and ends on whole bytes (x and w
-multiples of 8 on I1, of 2 on I4): else `GS_E_BADARG`. The surface is locked for the copy and unlocked after; a lock
-the program holds stays.
+multiples of 8 on I1, of 2 on I4): else `GS_E_BADARG`.
 
-G1 moves every rectangle through the aperture, the CPU storing each byte. From G3 a large one goes by DMA (OODOS's
-`VID_WRITE` and `VID_READ`, `GSC_RECT`), the same calls choosing by size.
+A rectangle of 64 bytes or more goes by DMA (OODOS's `VID_WRITE` and `VID_READ`, caps `GSC_RECT`) when the surface
+isn't locked; a smaller one, one into a locked surface, and every one on an OODOS before 2.14, goes through the
+aperture, the surface locked for the copy and unlocked after (a lock the program holds stays). `gst_path` forces
+either. Loads straight from files, `gst_fload` and `gst_fload_path`, are G3's too: [transfers.md](transfers.md).
 
 `void gst_copy(uint32_t dst, uint32_t src, unsigned n)`: the copy under both, in assembly: `n` bytes between two
 24-bit addresses, either or both crossing banks, a word at a time.
@@ -358,6 +360,7 @@ they allow, and this is where it will change, without a change to GS's calls:
   room. An 800 x 600 I8 buffer (480,000 bytes) doesn't fit beside the console's part, so `gss_lock` refuses it
   (`GS_E_APERTURE`): draw it by the card's commands (G2) or by DMA (G3). The same holds for any surface shown on a
   layer: GS can't make room by unmapping it while it is shown.
-- **Transfers go through the aperture.** OODOS 2.14's `VID_WRITE` and `VID_READ` (DMA) are there (`GSC_RECT`); GS
-  uses them from G3.
+- **`VID_FLOAD` reads in 4 KB pieces.** A load from a file pays for 16 reads per 64 KB, so today it is slower than
+  `FS_READ` in large pieces followed by `gst_upload` ([transfers.md](transfers.md#the-times-measured)). `gst_fload`
+  is the same call when OODOS makes it faster.
 - **Fades are 12-bit.** Until the card's 24-bit palette (V7).
