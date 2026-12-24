@@ -43,7 +43,7 @@
 #define GS_E_NOFUNC    0x0001u /* OODOS has no such call: no font manager before OODOS 2.9 */
 #define GS_E_BADNAME   0x0011u /* a font's name over 55 characters */
 #define GS_E_BADFONT   0x001Au /* not a font OODOS loads */
-#define GS_E_ISDIR     0x0010u /* gst_fload: a folder's handle, not a file's */
+#define GS_E_ISDIR     0x0010u /* gst_fload, gst_fload_path: a folder, not a file */
 /* gst_fload_path passes FS_OPEN's errors through too: GS_E_NOTFOUND (no such file), and the file group's others
  * (the OODOS 2.x Programmer's Guide, chapter 5). */
 /* GS's own: */

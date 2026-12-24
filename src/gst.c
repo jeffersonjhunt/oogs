@@ -69,6 +69,16 @@ static unsigned by_aperture(gss_surface *s, const struct gs_rect *r, uint32_t me
     return gss_unlock(s);
 }
 
+/* After a DMA call on `s`: the card took it out of the aperture once the transfer opened, so it is out on success,
+ * and after a failure part way. After a refusal before the open it may still be mapped: GS unmaps it, so that what
+ * GS believes of the aperture's room is so either way (VID_UNMAP of one already out is refused, and harmless). */
+static void dma_done(gss_surface *s, unsigned e)
+{
+    if (e)
+        gs__surf_unmap(s);
+    s->flags &= (uint16_t)~GSS_MAPPED;
+}
+
 /* By DMA: one VID_WRITE or VID_READ for packed rows, else one a row. The surface out of the aperture after. */
 static unsigned by_dma(gss_surface *s, const struct gs_rect *r, uint32_t mem, unsigned n, unsigned pitch, int up)
 {
@@ -93,8 +103,7 @@ static unsigned by_dma(gss_surface *s, const struct gs_rect *r, uint32_t mem, un
             e = up ? gs__hw->write(&b) : gs__hw->read(&b);
         }
     }
-    if (!e)
-        s->flags &= (uint16_t)~GSS_MAPPED;
+    dma_done(s, e);
     return e;
 }
 
@@ -126,7 +135,7 @@ static unsigned transfer(gss_surface *s, const struct gs_rect *r, uint32_t mem, 
     if (path_ == GST_AUTO && rect && !no_rect && !s->locks) {
         span = (uint32_t)(r->h - 1) * pitch + n;
         if (mem < AP_START && span <= AP_START - mem &&
-            (pitch == n ? span >= GST_DMA_MIN : n >= GST_DMA_MIN)) {
+            (pitch == n ? span >= GST_DMA_MIN : n >= GST_DMA_ROW_MIN)) {
             e = by_dma(s, r, mem, n, pitch, up);
             if (e != GS_E_UNSUPP)
                 return e;
@@ -172,11 +181,9 @@ static unsigned fload(gss_surface *s, unsigned file, uint32_t offset, uint32_t l
     b.offset = offset;
     b.length = length;
     e = gs__hw->fload(&b);
-    if (!e) {
-        s->flags &= (uint16_t)~GSS_MAPPED;
-        if (loaded)
-            *loaded = b.length;
-    }
+    dma_done(s, e);
+    if (!e && loaded)
+        *loaded = b.length;
     return e;
 }
 

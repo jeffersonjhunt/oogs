@@ -281,10 +281,17 @@ surface written from, or read into, the program's memory, its rows `pitch` bytes
 width in the format). The rectangle lies inside the surface, and on I1 and I4 starts and ends on whole bytes (x and w
 multiples of 8 on I1, of 2 on I4): else `GS_E_BADARG`.
 
-A rectangle of 64 bytes or more goes by DMA (OODOS's `VID_WRITE` and `VID_READ`, caps `GSC_RECT`) when the surface
-isn't locked; a smaller one, one into a locked surface, and every one on an OODOS before 2.14, goes through the
-aperture, the surface locked for the copy and unlocked after (a lock the program holds stays). `gst_path` forces
-either. Loads straight from files, `gst_fload` and `gst_fload_path`, are G3's too: [transfers.md](transfers.md).
+A rectangle goes by DMA (OODOS's `VID_WRITE` and `VID_READ`) when all of these hold:
+
+- OODOS has them: caps `GSC_RECT`, OODOS 2.14;
+- it is large enough: packed rows, 64 bytes or more in all (`GST_DMA_MIN`, one call); rows apart in memory, each row
+  384 bytes or more (`GST_DMA_ROW_MIN`, one call a row);
+- the surface isn't locked;
+- the memory is below the aperture (`$F00000`).
+
+Every other one goes through the aperture, the surface locked for the copy and unlocked after (a lock the program
+holds stays). `gst_path` forces either. Loads straight from files, `gst_fload` and `gst_fload_path`, are G3's too:
+[transfers.md](transfers.md) has them, the times behind the figures above, and how data moves on the OO-2.
 
 `void gst_copy(uint32_t dst, uint32_t src, unsigned n)`: the copy under both, in assembly: `n` bytes between two
 24-bit addresses, either or both crossing banks, a word at a time.

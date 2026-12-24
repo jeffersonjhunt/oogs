@@ -19,7 +19,9 @@ idle, a frame drawn. The cases about bitmap 256 WIDE and BANK surfaces boot the 
 
 G2's drawing is [oo2/test_draw.cpp](oo2/test_draw.cpp) with `GSG.816` ([oo2/progs/gsg.c](oo2/progs/gsg.c)); G3's
 transfers are [oo2/test_xfer.cpp](oo2/test_xfer.cpp) with `GSX.816` ([oo2/progs/gsx.c](oo2/progs/gsx.c)) and the files
-[oo2/mkdata.py](oo2/mkdata.py) makes, in `SYSTEM:/GS` on the tests' card. Its measurement of how a 64 KB surface
+[oo2/mkdata.py](oo2/mkdata.py) makes, in `SYSTEM:/GS` on the tests' card. One path is untested: GS's fall back to the
+aperture, for good, when a card refuses rectangle transfers (`GS_E_UNSUPP` from `VID_WRITE`). Every kit's video card
+has them, firmware 1.0 and 1.1 alike, so the rig can't make the refusal. Its measurement of how a 64 KB surface
 reaches the card runs only when asked, and prints the times, checking none of them:
 
 ```

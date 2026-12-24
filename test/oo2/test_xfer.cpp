@@ -52,17 +52,18 @@ namespace
         }
         unsigned peek16(uint16_t at) const { return card().peek(at) | card().peek(at + 1) << 8; }
 
-        /// The number GSX said after "gsx: WHAT ", or -1 if it said none.
+        /// The number GSX said after "gsx: WHAT " (the first such line with a number there), or -1 if it said none.
         long value(const std::string &what) const
         {
             const std::string key = "gsx: " + what + " ";
-            const size_t at = out.find(key);
-            if (at == std::string::npos)
+            for (size_t at = out.find(key); at != std::string::npos; at = out.find(key, at + 1))
             {
-                std::printf("  no \"%s\" in:\n%s\n", key.c_str(), out.c_str());
-                return -1;
+                const char c = at + key.size() < out.size() ? out[at + key.size()] : 0;
+                if (c >= '0' && c <= '9')
+                    return std::stol(out.substr(at + key.size()));
             }
-            return std::stol(out.substr(at + key.size()));
+            std::printf("  no \"%s\" and a number in:\n%s\n", key.c_str(), out.c_str());
+            return -1;
         }
         /// GSX ran `line` to `last` said, and waits for a key.
         void run(const std::string &line, const std::string &last)
@@ -112,23 +113,28 @@ namespace
 
 // ---- from memory ----------------------------------------------------------------------------------------------------
 
-// A 256 x 256 surface by each path, forced: by DMA (out of the aperture after) and through the aperture (mapped
-// after), each read back the same and the card's bytes what was sent; GST_AUTO takes DMA for the whole surface and the
-// aperture for a small block; DMA from rows apart in memory; a locked surface refused by GST_DMA and moved by
-// GST_AUTO through the aperture, the lock and its address kept.
+// A 256 x 256 surface by each path, forced: by DMA (a mapped surface out of the aperture after) and through the
+// aperture (mapped after), each read back the same and the card's bytes what was sent; GST_AUTO takes DMA for the
+// whole surface and the aperture for a small block; DMA from rows apart in memory; a locked surface refused by
+// GST_DMA and read by GST_AUTO through the aperture after DMA, the bytes what was sent and the lock kept; rows apart
+// by GST_AUTO, long ones by DMA and short ones through the aperture, read back by DMA at the pitch; memory in the
+// aperture moved through it. (The card's refusal of rectangles, GS's fall back to the aperture, can't be had on the
+// rig: every kit's video card has them. test/README.md says so.)
 TEST(rectangles_move_by_dma_and_through_the_aperture_and_read_back_the_same)
 {
     Gs m;
     m.run("mem", "mem");
     REQUIRE(m.value("rect") == 1); // OODOS's VID_WRITE and VID_READ (video interface 6)
+    CHECK(m.value("dma premapped") == 1);
     CHECK(m.value("dma up") == 0);
-    CHECK(m.value("dma mapped") == 0);
+    CHECK(m.value("dma mapped") == 0); // the card took it out of the aperture
     CHECK(m.value("dma down") == 0);
     CHECK(m.value("dma differ") == 0);
     CHECK(m.value("ap up") == 0);
     CHECK(m.value("ap mapped") == 1);
     CHECK(m.value("ap down") == 0);
     CHECK(m.value("ap differ") == 0);
+    CHECK(m.value("auto premapped") == 1);
     CHECK(m.value("auto up") == 0);
     CHECK(m.value("auto mapped") == 0);  // DMA: the card took it out of the aperture
     CHECK(m.value("small up") == 0);
@@ -136,7 +142,18 @@ TEST(rectangles_move_by_dma_and_through_the_aperture_and_read_back_the_same)
     CHECK(m.value("pitch up") == 0);
     CHECK(m.value("locked dma") == GS_STATE);
     CHECK(m.value("locked auto") == 0);
+    CHECK(m.value("locked differ") == 0); // read through the aperture after DMA: what was sent
     CHECK(m.value("lock kept") == 1);
+    CHECK(m.value("rows premapped") == 1);
+    CHECK(m.value("rows up") == 0);
+    CHECK(m.value("rows mapped") == 0);       // rows of 1,024 apart: GST_AUTO's DMA, a call a row
+    CHECK(m.value("short rows up") == 0);
+    CHECK(m.value("short rows mapped") == 1); // rows of 128 apart: the aperture
+    CHECK(m.value("rows down") == 0);
+    CHECK(m.value("rows differ") == 0);       // VID_READ a row at a time, the gaps between untouched
+    CHECK(m.value("from aperture") == 1);
+    CHECK(m.value("aperture up") == 0);
+    CHECK(m.value("aperture mapped") == 1);   // memory in the aperture: the aperture path
     CHECK(m.value("path 3") == E_BADARG);
 
     CHECK(m.surface_is(m.value("a"), pattern(65536)));
@@ -149,6 +166,12 @@ TEST(rectangles_move_by_dma_and_through_the_aperture_and_read_back_the_same)
         for (unsigned j = 0; j < 128; ++j)
             c[(100 + k) * 256 + 64 + j] = pat(512 * k + j);
     CHECK(m.surface_is(m.value("c"), c));
+    std::vector<uint8_t> d(1024 * 16, 0);
+    for (unsigned y = 0; y < 16; ++y)
+        for (unsigned x = 0; x < (y < 8 ? 1024u : 128u); ++x)
+            d[y * 1024 + x] = pat(2048 * y + x);
+    CHECK(m.surface_is(m.value("d"), d));
+    CHECK(m.surface_is(m.value("e"), pattern(65536))); // A's bytes, from its aperture address
     m.closed();
 }
 
@@ -161,6 +184,7 @@ TEST(surfaces_load_from_files_whole_and_at_offsets_and_the_refusals_move_nothing
 {
     Gs m;
     m.run("file", "file");
+    CHECK(m.value("path premapped") == 1);
     CHECK(m.value("path") == 0);
     CHECK(m.value("path loaded") == 65536);
     CHECK(m.value("path mapped") == 0);

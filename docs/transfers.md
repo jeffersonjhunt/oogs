@@ -20,9 +20,10 @@ special call to get it.
 1. Channel 0 moves the sectors from the SD card into OODOS's sector cache, 256 KB.
 2. Channel 3 moves them from the cache into the program's memory.
 
-The CPU never copies a whole sector. Only part of a sector is copied by the CPU: the bytes before the first whole
-sector of a read, or after its last. Read at a multiple of 512 bytes, in multiples of 512, and nothing is copied by
-the CPU.
+On OOFS, and on CP/M images but the skewed ones, the CPU never copies a whole sector. Only part of a sector is
+copied by the CPU: the bytes before the first whole sector of a read, or after its last. Read at a multiple of 512
+bytes, in multiples of 512, and nothing is copied by the CPU. (On a CP/M image whose sectors are skewed, `apple-do`,
+the CPU copies every sector.)
 
 What a read costs is mostly **the calls**: each `FS_READ` costs about 2 ms of the machine's time before its first
 byte moves. So read in large pieces:
@@ -31,12 +32,56 @@ byte moves. So read in large pieces:
 - in 4 KB reads, about 50 ms;
 - in 512-byte reads, about 290 ms.
 
-One `FS_READ` reaches up to 65,535 bytes, within one bank of the program's memory.
+One `FS_READ` reaches up to 65,535 bytes. Its buffer must lie within one bank of the program's memory: a buffer that
+crosses a bank is refused (`E_BADARG`) and nothing is read. A `MEM_ALLOC` block made with `MAF_BANK` starts on a
+bank, so 64 KB of it reads in two calls of 32 KB.
+
+The call is OOCC's `<oodos.h>`: `oodos_callp(FS_READ, &rw)`, with `struct oodos_fs_rw` (`len`, `handle`, `buf`,
+`count`, `done`) and a handle from `FS_OPEN` (`struct oodos_fs_open`):
+
+```c
+#include <oodos.h>
+
+/* A 64 KB level into a block on a bank's start, by two reads of 32 KB: DMA from the card to the block. */
+unsigned load_level(const char *path, unsigned long *level)
+{
+    struct oodos_mem_alloc mb = { sizeof mb, MAF_BANK, 256, 0 };    /* 256 pages: 64 KB */
+    struct oodos_fs_open op;
+    struct oodos_fs_rw rw;
+    unsigned e, fh, i;
+
+    if ((e = oodos_callp(MEM_ALLOC, &mb)) != 0)
+        return e;
+    *level = (unsigned long)oodos_x << 16 | oodos_a;            /* the block's address, as a number */
+    op.len = sizeof op;
+    op.mode = FSO_READ;
+    op.path = path;
+    if ((e = oodos_callp(FS_OPEN, &op)) != 0)
+        return e;
+    fh = oodos_a;
+    for (i = 0; i < 2 && !e; ++i) {
+        rw.len = sizeof rw;
+        rw.handle = fh;
+        rw.buf = (void *)(*level + i * 32768ul);                  /* each read within the block's one bank */
+        rw.count = 32768u;
+        rw.done = 0;
+        e = oodos_callp(FS_READ, &rw);
+        if (!e && rw.done != 32768u)
+            e = E_BADARG;                                         /* (the file was short) */
+    }
+    oodos_call(FS_CLOSE, fh);
+    return e;
+}
+```
+
+**C's `open()` and `read()` aren't there yet.** OOCC 1.11.0's `<unistd.h>` and `<fcntl.h>` declare them, but its
+library for OODOS doesn't have them, so a program that calls them doesn't link. oocc issue 174 adds them; `read()`
+will then be one `FS_READ`, DMA as above.
 
 **C's `fread()` is slower.** It reads into its stream's own buffer and then copies from that buffer into the
-program's memory, so the CPU copies every byte, and it makes more, smaller reads: about 133 ms for the same 64 KB. For
-bulk data (levels, pictures, sounds), call `FS_READ` (OOCC's `<oodos.h>`, `oodos_callp(FS_READ, &block)`) into a
-large buffer. Keep `fread()` for small, scattered reads.
+program's memory, so the CPU copies every byte, and it makes more, smaller reads: about 133 ms for the same 64 KB
+(oocc issue 177). For bulk data (levels, pictures, sounds), call `FS_READ` into a large buffer, as above. Keep
+`fread()` for small, scattered reads.
 
 **Loading straight to the video card.** Data on its way to the card needn't pass through the program at all:
 
@@ -56,7 +101,8 @@ large buffer. Keep `fread()` for small, scattered reads.
 | The same, when the program has memory to spare and wants it fastest | `FS_READ` into memory (large reads), then `gst_upload` | about 23 ms (cached); about 109 ms on a first read (105 ms to read, then 4 ms) |
 | A frame drawn in the program's memory (DOOM's way) | `gst_upload`: DMA | about 4 ms |
 | Data the program reads itself (a level, a map) | `FS_READ` in large reads | about 19 ms |
-| Small changes, a few rows, pixel work | a locked surface (`gss_lock`) and plain stores, or `gst_upload` (GS picks the aperture under 64 bytes) | |
+| Small changes, a few rows, pixel work | a locked surface (`gss_lock`) and plain stores, or `gst_upload` (GS picks the aperture for small ones) | |
+| A tile or sprite cut from a wider picture in memory (an atlas) | `gst_upload` with the picture's pitch: GS uses the aperture for rows under 384 bytes | about 1.5 ms a 64 x 64 tile |
 | Anything else on the card | G2's draw commands (`gsl_`) | |
 
 `VID_FLOAD` is slower than `FS_READ` followed by `VID_WRITE` today because it reads the file in 4 KB pieces, each its
@@ -76,8 +122,11 @@ in what they take and give. G3 adds the DMA path under them.
 GS's default (`GST_AUTO`) is DMA, by `VID_WRITE` or `VID_READ`, when all of these hold:
 
 - OODOS has the calls (the video group's interface 6, OODOS 2.14: caps `GSC_RECT`);
-- the rectangle is `GST_DMA_MIN` (64) bytes or more (each row so, when `pitch` isn't packed: GS makes one call a row
-  then);
+- the rectangle is large enough:
+  - packed rows (`pitch` 0, or the row's bytes): `GST_DMA_MIN` (64) bytes or more in all, one call;
+  - rows `pitch` apart, not packed: each row `GST_DMA_ROW_MIN` (384) bytes or more. GS then makes one call a row,
+    about 0.5 ms each, against one lock for the whole rectangle by the aperture, so short rows go through the
+    aperture: a 64 x 64 tile from a 256-wide atlas takes about 1.5 ms through the aperture and 4 ms by DMA;
 - the surface isn't locked: a DMA transfer takes the surface out of the aperture, which would end the address the
   program holds;
 - the memory lies below the aperture (`$F00000`).
@@ -104,7 +153,7 @@ banks.
 `unsigned gst_fload(gss_surface *s, unsigned file, uint32_t offset, uint32_t length, uint32_t *loaded)` loads
 `length` bytes (0: the rest of the file) into surface `s`. They come from `file`, a handle the program has open for
 reading, starting at the file's position, and go to `offset` bytes from the surface's start. `*loaded` (may be 0) is
-set to the bytes loaded, and the file's position moves past them.
+set to the bytes loaded, and the file's position moves past them. After any error `*loaded` is 0.
 
 `unsigned gst_fload_path(gss_surface *s, const char *path, uint32_t at, uint32_t offset, uint32_t length, uint32_t
 *loaded)` does the same from a file named by its path. GS opens the file, starts at byte `at`, loads, and closes the
@@ -142,7 +191,9 @@ The surface must not be locked (`GS_E_STATE`), because the load takes it out of 
 | a folder's handle | `GS_E_ISDIR` |
 | no file at the path (`gst_fload_path`) | `GS_E_NOTFOUND`, or `FS_OPEN`'s other errors |
 
-A read error part way through is `GS_E_IO`, and the bytes that came before it are in the surface.
+A read error part way through is `GS_E_IO`. Some of the bytes are in the surface then, how many unknown (OODOS says
+the count only on success, and `*loaded` is 0), and the file's position is wherever the reads stopped. A surface that
+DMA moved, or a load or a transfer that failed, is out of the aperture after (`GSS_MAPPED` clear).
 
 ## The times measured
 
@@ -163,8 +214,8 @@ and not pinned. `test_xfer.cpp`'s measurement prints them (`OODOS_MEASURE=1`).
 | `FS_READ` in 512-byte reads | | 293 ms |
 | C's `fread()` (32 KB a call) | | 133 ms |
 
-The table below shows small rectangles, 256 calls of each size, each into a surface that GS keeps mapped between
-calls. The time given is for one call.
+Small packed rectangles, 256 calls of each size, each into a surface that GS keeps mapped
+between calls. The time given is for one call.
 
 | Bytes | By DMA | Through the aperture |
 |---|---|---|
@@ -177,4 +228,20 @@ calls. The time given is for one call.
 
 Most of a small transfer's time is the call itself. For the aperture path, that includes the `VID_MAP` that
 `gss_lock` makes. A program that holds its own lock and stores the bytes itself pays only for the stores.
-`GST_DMA_MIN` is 64 because DMA is quicker from there on.
+`GST_DMA_MIN` is 64 because DMA is quicker from there on, for packed rectangles: one call.
+
+Rows apart in memory (32 rows of each width from rows 2,048 bytes apart, 8 runs: one `VID_WRITE` a row by DMA, one
+lock for all of it by the aperture), the time for one row:
+
+| Bytes a row | By DMA | Through the aperture |
+|---|---|---|
+| 64 | 0.51 ms | 0.20 ms |
+| 128 | 0.51 ms | 0.27 ms |
+| 256 | 0.52 ms | 0.42 ms |
+| 384 | 0.52 ms | 0.56 ms |
+| 512 | 0.53 ms | 0.71 ms |
+| 1,024 | 0.56 ms | 1.29 ms |
+
+A 64 x 64 tile from rows 256 bytes apart: 31.9 ms by DMA, 11.8 ms through the aperture, for 8. `GST_DMA_ROW_MIN` is
+384 because DMA is quicker for rows from there on. Both figures are GS's choice from this measurement, not a promise:
+a later GS may move them.

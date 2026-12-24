@@ -30,12 +30,13 @@
 /* `r` of surface `s` written from `src`. The rectangle must lie inside the surface and, on I1 and I4, start and end
  * on whole bytes (x and w multiples of 8 on I1, of 2 on I4). Needs the display held (gsd_mode).
  *
- * The path (gst_path): by DMA when OODOS has VID_WRITE (caps GSC_RECT), the rectangle is large (GST_DMA_MIN bytes
- * or more, or each row so when `pitch` isn't packed: one VID_WRITE a row then), the surface isn't locked (a DMA
+ * The path (gst_path): by DMA when OODOS has VID_WRITE (caps GSC_RECT), the rectangle is large (packed rows:
+ * GST_DMA_MIN bytes or more in all; rows `pitch` apart, not packed: each row GST_DMA_ROW_MIN bytes or more, one
+ * VID_WRITE a row then), the surface isn't locked (a DMA
  * transfer takes a surface out of the aperture, which would end the program's address), and the memory is below the
  * aperture (below $F00000). Else through the aperture: the surface locked for the copy and unlocked after (a lock
- * the program holds stays). A surface moved by DMA is out of the aperture after (GSS_MAPPED clear): its next
- * gss_lock maps it again.
+ * the program holds stays). A surface moved by DMA, or one a DMA transfer failed on, is out of the aperture after
+ * (GSS_MAPPED clear): its next gss_lock maps it again.
  *
  * Errors: GS_E_INIT, GS_E_BADARG (the rectangle, or `s`), GS_E_STATE (no display held; GST_DMA on a locked surface),
  * GS_E_UNSUPP (GST_DMA without GSC_RECT), gss_lock's, OODOS's VID_WRITE's (GS_E_BADARG: memory not the program's;
@@ -53,9 +54,12 @@ unsigned gst_download(gss_surface *s, const struct gs_rect *r, void *dst, unsign
 #define GST_DMA       2u    /* DMA always: GS_E_UNSUPP without caps GSC_RECT, GS_E_STATE on a locked surface */
 unsigned gst_path(unsigned path);
 
-/* GST_AUTO's size at which DMA takes over from the aperture, in bytes: below it, OODOS's call and the DMA's start
- * cost more than the CPU's stores (docs/transfers.md has the times). */
-#define GST_DMA_MIN   64u
+/* GST_AUTO's sizes at which DMA takes over from the aperture, in bytes: below them, OODOS's calls and the DMA's
+ * start cost more than the CPU's stores (docs/transfers.md has the times). GST_DMA_MIN is a packed rectangle's
+ * bytes in all (one VID_WRITE); GST_DMA_ROW_MIN a row's, for rows not packed (one VID_WRITE a row, against one lock
+ * for the whole rectangle by the aperture). Chosen from the measurement, not promised: a later GS may change them. */
+#define GST_DMA_MIN      64u
+#define GST_DMA_ROW_MIN  384u
 
 /* The copy under the aperture path, for a program's own use: `n` bytes from address `src` to address `dst`, each a
  * 24-bit address as a number, either or both crossing banks. Hand-written assembly (src/copy.s). */
@@ -63,10 +67,10 @@ void gst_copy(uint32_t dst, uint32_t src, unsigned n);
 
 /* ---- from a file ----------------------------------------------------------------------------------------------- */
 
-/* Surface `s`'s bytes loaded from `file`, a handle the program has open for reading (OODOS's FS_OPEN), from the
- * file's position: `length` bytes (0: the rest of the file) put at `offset` bytes from the surface's start.
- * *loaded (may be 0) the bytes loaded; the file's position is past them. By OODOS's VID_FLOAD: the bytes go from
- * the file to the card by DMA, through OODOS's own buffer, never the program's memory.
+/* Surface `s`'s bytes loaded from `file`, a handle the program has open for reading (OODOS's FS_OPEN), from the file's
+ * position: `length` bytes (0: the rest of the file) put at `offset` bytes from the surface's start. *loaded (may be 0)
+ * the bytes loaded, and the file's position past them; *loaded is 0 after any error. By OODOS's VID_FLOAD: the bytes go
+ * from the file to the card by DMA, through OODOS's own buffer, never the program's memory.
  *
  * **Bytes, not a rectangle.** The file's bytes land in the surface's memory as they are, row after row at the
  * surface's pitch (s->pitch, never padded), in its format: a whole surface is a file of s->bytes, its rows top
@@ -78,7 +82,8 @@ void gst_copy(uint32_t dst, uint32_t src, unsigned n);
  * does; GSS_MAPPED is clear after). Errors: GS_E_INIT, GS_E_BADARG (`s`; `offset` and `length` past the surface; or
  * OODOS's: no bytes at the file's position, `length` past the file's end, the rest of the file past the surface),
  * GS_E_STATE (no display; the surface locked), GS_E_NOTFOUND (a handle not open), GS_E_ISDIR, GS_E_IO (a read
- * error part way: the bytes that came are in the surface). A refusal moves no byte and leaves the file's position. */
+ * error part way: some of the bytes, how many unknown, are in the surface, and *loaded is 0). A refusal moves no
+ * byte and leaves the file's position. */
 unsigned gst_fload(gss_surface *s, unsigned file, uint32_t offset, uint32_t length, uint32_t *loaded);
 
 /* The same from a file by its path: GS opens it for reading, starts at byte `at` of it, loads as gst_fload, and
