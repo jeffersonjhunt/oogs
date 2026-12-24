@@ -28,8 +28,8 @@ add_custom_command(
     COMMENT "GSG.816, OOGS's drawing test program, with oogs.lib"
     VERBATIM)
 
-# GSN.816, G4's sound test program (progs/gsn.c), linked the same way; and GSNBIG.SMP, its sample of 144 KB for a
-# load from a file (mkbig.py).
+# GSN.816, G4's sound test program (progs/gsn.c), linked the same way; and its files for loads from a file
+# (mkbig.py): GSNBIG.SMP, a sample of 144 KB, and GSNSTRM.RAW, a stream's.
 add_custom_command(
     OUTPUT "${GS_BUILD}/GSN.816"
     COMMAND sh -c "\"$0\" -t oodos -O -I \"$1\" -o \"$2\" -m \"$2.map\" \"$3\" \"$4\" 2> \"$2.warn\" || { cat \"$2.warn\"; exit 1; }; if [ -s \"$2.warn\" ]; then cat \"$2.warn\"; exit 1; fi"
@@ -38,22 +38,23 @@ add_custom_command(
     COMMENT "GSN.816, OOGS's sound test program, with oogs.lib"
     VERBATIM)
 add_custom_command(
-    OUTPUT "${GS_BUILD}/GSNBIG.SMP"
-    COMMAND "${Python3_EXECUTABLE}" -I "${GS_TEST}/mkbig.py" "${GS_BUILD}/GSNBIG.SMP"
+    OUTPUT "${GS_BUILD}/GSNBIG.SMP" "${GS_BUILD}/GSNSTRM.RAW"
+    COMMAND "${Python3_EXECUTABLE}" -I "${GS_TEST}/mkbig.py" big "${GS_BUILD}/GSNBIG.SMP"
+    COMMAND "${Python3_EXECUTABLE}" -I "${GS_TEST}/mkbig.py" stream "${GS_BUILD}/GSNSTRM.RAW"
     DEPENDS "${GS_TEST}/mkbig.py"
-    COMMENT "GSNBIG.SMP, GSN's sample of 144 KB"
+    COMMENT "GSNBIG.SMP and GSNSTRM.RAW, GSN's sample of 144 KB and its stream's file"
     VERBATIM)
 
-# The card: the shell, GST.816, GSG.816 and GSN.816 in /System/Commands, and GSNBIG.SMP in SYSTEM.OOF's root.
+# The card: the shell, GST.816, GSG.816 and GSN.816 in /System/Commands, and GSN's files in SYSTEM.OOF's root.
 add_custom_command(
     OUTPUT "${GS_BUILD}/card.img"
     COMMAND "${Python3_EXECUTABLE}" -I "${MKSYSCARD}" ${SYSCARD_ARGS} --command "GST.816=${GS_BUILD}/GST.816"
             --command "GSG.816=${GS_BUILD}/GSG.816" --command "GSN.816=${GS_BUILD}/GSN.816"
-            --data "GSNBIG.SMP=${GS_BUILD}/GSNBIG.SMP"
+            --data "GSNBIG.SMP=${GS_BUILD}/GSNBIG.SMP" --data "GSNSTRM.RAW=${GS_BUILD}/GSNSTRM.RAW"
             "${GS_BUILD}/card.img"
     DEPENDS ${SYSCARD_DEPS} "${GS_BUILD}/GST.816" "${GS_BUILD}/GSG.816" "${GS_BUILD}/GSN.816"
-            "${GS_BUILD}/GSNBIG.SMP"
-    COMMENT "OOGS's tests' card: the shell, GST.816, GSG.816, GSN.816 and GSNBIG.SMP"
+            "${GS_BUILD}/GSNBIG.SMP" "${GS_BUILD}/GSNSTRM.RAW"
+    COMMENT "OOGS's tests' card: the shell, GST.816, GSG.816, GSN.816, GSNBIG.SMP and GSNSTRM.RAW"
     VERBATIM)
 add_custom_target(gs_card DEPENDS "${GS_BUILD}/card.img")
 add_dependencies(gs_card oo2_card oo2_oofsbin oo2_progs)

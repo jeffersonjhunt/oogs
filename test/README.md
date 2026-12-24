@@ -19,6 +19,8 @@ idle, a frame drawn. The cases about bitmap 256 WIDE and BANK surfaces boot the 
 
 G2's drawing is [oo2/test_draw.cpp](oo2/test_draw.cpp), by `GSG` ([oo2/progs/gsg.c](oo2/progs/gsg.c)); G4's sound is
 [oo2/test_sound.cpp](oo2/test_sound.cpp), by `GSN` ([oo2/progs/gsn.c](oo2/progs/gsn.c)), at the main screen's shell
-(the card's events come by the input device, which is the main screen's). It listens to the card's output by the
+(the card's events come by the input device, which is the main screen's; some steps run in the polled mode, without
+it). It listens to the card's output by the
 test API's taps (each side's loudest sample over so many frames, and a stream's own frames), reads the card's store,
-and loads `SYSTEM:/GSNBIG.SMP`, a sample of 144 KB that [oo2/mkbig.py](oo2/mkbig.py) makes for the card.
+and loads `SYSTEM:/GSNBIG.SMP`, a sample of 144 KB, and `SYSTEM:/GSNSTRM.RAW`, a stream's file, that
+[oo2/mkbig.py](oo2/mkbig.py) makes for the card.

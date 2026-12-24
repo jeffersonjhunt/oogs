@@ -2,7 +2,8 @@
  * layer's sound entries. GS keeps what the card doesn't say when asked: which of the program's objects is what
  * (a table by handle), which voices its plays have (cleared by the card's VOICE_DONE and VOICE_STOLEN), the piece
  * of music last played, and its streams (each stream's need, set by the card's NEED). The card's events come by the
- * input device (gsi.c's gs__in_sound and gs__in_pump), to snd_event below.
+ * input device while the program has it open (gsi.c's gs__in_sound and gs__in_pump), to snd_event below; without
+ * it, GS is in the polled mode, and reads the streams' state from the card at each gsn_poll (snd_lost).
  *
  * Effects: the card plays an effect by its number (0-255) in its sound bank, and a sample's effect names the
  * sample's handle. A program's handles are $0100-$01FF, 256 of them, so each sample has the effect of its handle's
@@ -57,12 +58,14 @@ typedef char gs__ies_size[sizeof(struct gsn_event) == sizeof(struct gsi_event) ?
 
 /* What each of the program's objects is (by its handle less OBJ_FIRST). */
 #define K_NONE   0u
-#define K_SAMPLE 4u
-#define K_STREAM 5u             /* (K_ for music are GSN_MOD, GSN_SID and GSN_NOTES, 1-3) */
+#define K_SAMPLE 4u             /* a one-shot */
+#define K_STREAM 5u
+#define K_LOOPED 6u             /* a sample with a loop */             /* (K_ for music are GSN_MOD, GSN_SID and GSN_NOTES, 1-3) */
 
-static uint8_t held, events;
+static uint8_t held;
 static uint8_t kinds[OBJECTS];
 static uint8_t voices[32];      /* the voices GS's plays have, a bit each (1-255) */
+static uint8_t loops[32];       /*   those playing a looped sample */
 static uint16_t music;          /* the piece gsn_music_play last started, 0 none */
 static uint8_t music_kind;
 
@@ -144,6 +147,7 @@ static struct stream *stream_of(unsigned h)
 static void voice_off(unsigned v)
 {
     voices[(v >> 3) & 31] &= (uint8_t)~(1u << (v & 7));
+    loops[(v >> 3) & 31] &= (uint8_t)~(1u << (v & 7));
 }
 
 /* Every object, voice and stream forgotten: the card's state as SND_OPEN or SND_CLOSE leaves it. */
@@ -151,6 +155,7 @@ static void forget(void)
 {
     zero(kinds, sizeof kinds);
     zero(voices, sizeof voices);
+    zero(loops, sizeof loops);
     zero(streams, sizeof streams);
     music = 0;
     music_kind = 0;
@@ -178,14 +183,25 @@ static void stream_check(struct stream *s)
     }
 }
 
-/* Events lost: what they said is read from the card. */
-static void snd_lost(void)
+/* Events lost (or none coming: the polled mode): what they would have said is read from the card. Each stream's
+ * need, from its state. The card has no voice state to read: a one-shot's VOICE_DONE may have been lost, so its
+ * voice is taken as done (a 0 too early does less harm than a 1 that never ends); a looped voice ends only by
+ * gsn_stop or a theft, and is kept. (In the polled mode only the streams: no event was lost.) */
+static void lost(unsigned voices_too)
 {
     unsigned i;
 
     for (i = 0; i < STREAMS; ++i)
         if (streams[i].handle)
             stream_check(&streams[i]);
+    if (voices_too)
+        for (i = 0; i < sizeof voices; ++i)
+            voices[i] &= loops[i];
+}
+
+static void snd_lost(void)
+{
+    lost(gs__in_events());
 }
 
 static void snd_event(const struct gsi_event *ge)
@@ -211,7 +227,7 @@ static void snd_event(const struct gsi_event *ge)
             s->need = 0;
         break;
     case GSN_EV_LOST:
-        snd_lost();
+        lost(1);
         break;
     }
 }
@@ -244,8 +260,13 @@ unsigned gsn_open(void)
     gs__hooks.snd_event = snd_event;
     gs__hooks.snd_lost = snd_lost;
     gs__hooks.snd_shutdown = snd_shutdown;
-    events = (uint8_t)(gs__in_sound(1) == GS_OK);
+    gs__in_sound(1);            /* (by the program's input device, if it has it open: never opened for them) */
     return GS_OK;
+}
+
+unsigned gsn_events(void)
+{
+    return held && gs__in_events();
 }
 
 unsigned gsn_close(void)
@@ -254,7 +275,6 @@ unsigned gsn_close(void)
         return GS_E_STATE;
     gs__in_sound(0);
     held = 0;
-    events = 0;
     forget();
     return gs__hw->snd_close();
 }
@@ -266,8 +286,8 @@ unsigned gsn_poll(void)
     if (!held)
         return GS_E_STATE;
     e = gs__in_pump();
-    if (!events || !gs__in_events())
-        snd_lost();     /* (no events: the streams' state read instead) */
+    if (!gs__in_events())
+        lost(0);        /* (the polled mode: the streams' state read instead) */
     return e;
 }
 
@@ -275,7 +295,7 @@ unsigned gsn_wait(unsigned ms)
 {
     if (!held)
         return GS_E_STATE;
-    if (events && gs__in_events() && (gs__caps.flags & GSC_INWAIT))
+    if (gs__in_events() && (gs__caps.flags & GSC_INWAIT))
         oodos_call(GS__IN_WAIT, ms);
     else
         gsi_sleep(ms);
@@ -397,9 +417,9 @@ static unsigned sample(const struct gsn_sample *f, const void *data, unsigned fi
     uint8_t a[18];
     unsigned e;
 
-    e = sample_args(f, file ? 0 : bytes, a);
+    e = sample_args(f, bytes, a);  /* (a file's 0, its rest: the loop checked by the card) */
     if (!e)
-        e = load(SOP_SAMPLE_LOAD, a, sizeof a, data, file, bytes, K_SAMPLE, h, loaded);
+        e = load(SOP_SAMPLE_LOAD, a, sizeof a, data, file, bytes, f->loop_end ? K_LOOPED : K_SAMPLE, h, loaded);
     if (!e)
         e = define(*h, f);
     return e;
@@ -451,11 +471,12 @@ unsigned gsn_play(unsigned s, unsigned volume, unsigned pan, int cents, unsigned
 {
     uint8_t a[7];
     uint8_t v = 0;
-    unsigned n = 1, e;
+    unsigned n = 1, e, k;
 
     if (!held)
         return GS_E_STATE;
-    if (kind_of(s) != K_SAMPLE || volume > 255 || pan > 255 || priority > 3)
+    k = kind_of(s);
+    if ((k != K_SAMPLE && k != K_LOOPED) || volume > 255 || pan > 255 || priority > 3)
         return GS_E_BADARG;
     a[0] = (uint8_t)s;          /* its effect */
     a[1] = (uint8_t)volume;
@@ -466,11 +487,21 @@ unsigned gsn_play(unsigned s, unsigned volume, unsigned pan, int cents, unsigned
     e = gs__hw->snd_cmd(SOP_PLAY, a, sizeof a, &v, &n, 0);
     if (e)
         return e;
-    /* The card's events before its reply are in the input queue now: a voice stolen for this play among them. Read
-     * them first, so they aren't taken for this play's. */
+    /* The card's events before its reply are in the input queue now: a voice stolen for this play, or the DONE of
+     * this voice's last play, among them. Read them first, so they aren't taken for this play's. The order is
+     * OODOS's: the card's ring is one queue of events and replies in the order they came (oo-2's hw/design.md, the
+     * device protocol), and while SND_CMD waits for the reply, dp.s's dp_wait reads the ring in order and hands each
+     * event before the reply to sound.s's sn_pass, which puts it in the input queue (oodos at OODOS_PIN: dp.s line
+     * 209, `@next: jsr sn_pass`; sound.s lines 26-29, the handler and dp_wait one reader at a time). Events from
+     * before the command were the handler's (sn_drain), queued already. */
     gs__in_pump();
-    if (v)
+    if (v) {
         voices[v >> 3] |= (uint8_t)(1u << (v & 7));
+        if (k == K_LOOPED)
+            loops[v >> 3] |= (uint8_t)(1u << (v & 7));
+        else
+            loops[v >> 3] &= (uint8_t)~(1u << (v & 7));
+    }
     if (voice)
         *voice = v;
     return GS_OK;
@@ -490,8 +521,10 @@ unsigned gsn_stop(unsigned voice)
     if (!e) {
         if (voice)
             voice_off(voice);
-        else
+        else {
             zero(voices, sizeof voices);
+            zero(loops, sizeof loops);
+        }
     }
     return e;
 }
@@ -515,6 +548,8 @@ unsigned gsn_music_play(unsigned m, unsigned flags, unsigned from)
     k = kind_of(m);
     if (k < GSN_MOD || k > GSN_NOTES || (flags & ~GSN_LOOP) || from > 255)
         return GS_E_BADARG;
+    if (music)                  /* one piece at a time: the last stopped first, whatever its kind */
+        gsn_music_stop();
     zero(a, sizeof a);
     put16(a, m);
     switch (k) {
@@ -663,16 +698,19 @@ static unsigned feed(unsigned h, const void *data, unsigned file, uint32_t bytes
 {
     struct stream *s = held ? stream_of(h) : 0;
     uint8_t a[2];
-    unsigned none;
+    unsigned none, e;
 
     if (!held)
         return GS_E_STATE;
-    if (!s)
+    if (!s || (s->need && bytes > s->room))
         return GS_E_BADARG;
     put16(a, h);
-    /* (cleared first: the card's next NEED comes after this chunk, and is read at a later poll) */
-    s->need = 0;
-    return load(SOP_STREAM_DATA, a, 2, data, file, bytes, K_NONE, &none, loaded);  /* (A 0: no object made) */
+    e = load(SOP_STREAM_DATA, a, 2, data, file, bytes, K_NONE, &none, loaded);  /* (A 0: no object made) */
+    /* Answered: the card's next NEED comes after this chunk, read at a later poll. Refused, the need stands (the
+     * card asks once until a chunk comes). */
+    if (!e)
+        s->need = 0;
+    return e;
 }
 
 unsigned gsn_stream_feed(unsigned h, const void *data, uint32_t bytes)

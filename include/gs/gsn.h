@@ -11,10 +11,12 @@
  * - **Loads go by DMA.** From memory, OODOS's SND_LOAD moves the bytes (they may cross banks). From a file, OODOS's
  *   SND_FLOAD reads it a piece at a time into a buffer of its own and moves each piece to the card, so a sample, a
  *   MOD or a stream's chunk larger than the program's memory loads as easily as a small one: the `_fload` calls.
- * - **The card's events tell GS what happens** (a voice done, a stream's need for data, music's end), in OODOS's
- *   input queue: gsn_open asks for them (the input device's INK_SOUND, opened for sound alone if the program hasn't
- *   opened it, so the console keeps its keys). GS reads them at every gsi_poll, gsn_poll and gsn_wait, never by the
- *   clock; with the input device open they are kept for gsi_event as well (GSI_EV_SOUND, laid out as gsn_event).
+ * - **Two modes, by the input device** (the owner, 2026-12-23). GS never takes the input device for sound: it has
+ *   one owner at a time, and taking it would refuse every other program's input. While the program has it open
+ *   (gsi_open), the card's events come through it (INK_SOUND): a voice done, a stream's need for data, music's end,
+ *   read at every gsi_poll, gsn_poll and gsn_wait, never by the clock, and kept for gsi_event as well (GSI_EV_SOUND,
+ *   laid out as gsn_event). While it hasn't, GS is in the **polled mode**: gsn_poll reads each stream's state from
+ *   the card instead. gsn_events says which. Moving between them (gsi_open, gsi_close) loses no stream's need.
  *
  * Copyright (c) 2026 Jefferson J. Hunt. MIT licence (LICENSE).
  */
@@ -26,9 +28,8 @@
 /* ---- the card ---------------------------------------------------------------------------------------------------- */
 
 /* Take the sound card (OODOS's SND_OPEN), as OODOS's start left it: nothing playing, the volumes at unity, no
- * sounds. Asks for the card's events; if the input device can't be had for them (no USB card, the program on
- * COM1's terminal, another program owns it), GS reads the card's state when the program polls instead (gsn_poll).
- * Errors: GS_E_INIT, GS_E_STATE (GS holds it already), GS_E_NODEV (no sound card: caps GSC_SOUND clear), GS_E_HELD
+ * sounds. The card's events come through the input device if the program has it open, now or later (gsi_open);
+ * else GS is in the polled mode. Errors: GS_E_INIT, GS_E_STATE (GS holds it already), GS_E_NODEV (no sound card: caps GSC_SOUND clear), GS_E_HELD
  * (another program holds it: OODOS's E_BUSY). */
 unsigned gsn_open(void);
 
@@ -37,13 +38,18 @@ unsigned gsn_open(void);
 unsigned gsn_close(void);
 
 /* Read the card's events now: the voices done, the streams' needs, music's end. gsi_poll does the same; a program
- * that doesn't poll input calls this once a frame. Without the card's events (gsn_open's note), reads each open
- * stream's state from the card instead. GS_E_STATE if GS doesn't hold the card. */
+ * that doesn't poll input calls this once a frame. In the polled mode, reads each open stream's state from the card
+ * instead. GS_E_STATE if GS doesn't hold the card. (The input area and gsi_event change only at gsi_poll: input
+ * read here waits for it.) */
 unsigned gsn_poll(void);
 
-/* Wait, asleep, until the card (or the input device) has an event, or `ms` milliseconds pass; then gsn_poll. Needs
- * OODOS's IN_WAIT (caps GSC_INWAIT) and the card's events: without them it sleeps `ms` and polls. */
+/* Wait, asleep, until the card (or the input device) has an event, or `ms` milliseconds pass; then gsn_poll. In the
+ * polled mode, or before OODOS's IN_WAIT (caps GSC_INWAIT), it sleeps `ms` and polls. */
 unsigned gsn_wait(unsigned ms);
+
+/* 1 if the card's events come (GS holds the card and the program has the input device open), 0 in the polled
+ * mode or without the card. */
+unsigned gsn_events(void);
 
 /* The master volumes, left and right, 0-255 (255 unity): the card's VOLUME. */
 unsigned gsn_volume(unsigned left, unsigned right);
@@ -90,9 +96,11 @@ unsigned gsn_sample_load(const struct gsn_sample *fmt, const void *data, uint32_
 
 /* The same from a file the program has open for reading (OODOS's FS_OPEN handle), by DMA through OODOS's buffer
  * (SND_FLOAD): `bytes` from the file's position, 0 for the rest of the file; *loaded (may be 0) the bytes loaded,
- * and the file's position past them. The sample may be larger than the program's memory. Errors: gsn_sample_load's,
- * and the file's (GS_E_NOTFOUND not open, GS_E_ISDIR, GS_E_IO, GS_E_BADARG no bytes there or a length past the
- * end). */
+ * and the file's position past them. The sample may be larger than the program's memory. Errors: gsn_sample_load's
+ * (the loop checked against `bytes` when it isn't 0), GS_E_BADARG (handle 0), and the file's: GS_E_NOTFOUND (not
+ * open), GS_E_ISDIR, GS_E_BADARG (no bytes there, or a length past the end), refused before a byte is read, the
+ * file's position where it was; GS_E_IO (a read error part way) or the card's refusal of what came, the sound not
+ * made and the file's position wherever the reads stopped. */
 unsigned gsn_sample_fload(const struct gsn_sample *fmt, unsigned file, uint32_t bytes, unsigned *sample,
                           uint32_t *loaded);
 
@@ -106,8 +114,12 @@ unsigned gsn_play(unsigned sample, unsigned volume, unsigned pan, int cents, uns
 unsigned gsn_stop(unsigned voice);
 
 /* Whether a voice gsn_play gave still plays its sound: 1, or 0 once the card has said it's done or taken it for
- * another play (as of the last poll), or after gsn_stop. Without the card's events (gsn_open's note) GS isn't told:
- * a voice reads 1 until gsn_stop. */
+ * another play (as of the last poll), or after gsn_stop. The card has no voice state to ask, so GS knows only what
+ * its events say:
+ * - after events were lost (a full queue, or the mode changed to events at gsi_open), a one-shot's voice reads 0, as
+ *   its end may have been among them; a looped sample's reads 1 until gsn_stop;
+ * - in the polled mode GS isn't told of an end: every voice reads 1 until gsn_stop, or until gsn_play gives the same
+ *   voice to another sound. Don't wait on it there (gsn_events). */
 unsigned gsn_playing(unsigned voice);
 
 /* ---- music ------------------------------------------------------------------------------------------------------
@@ -125,8 +137,9 @@ unsigned gsn_music_load(unsigned kind, const void *data, uint32_t bytes, unsigne
 /* The same from an open file (SND_FLOAD), as gsn_sample_fload. */
 unsigned gsn_music_fload(unsigned kind, unsigned file, uint32_t bytes, unsigned *music, uint32_t *loaded);
 
-/* Play it: a MOD from position `from`, going round from its restart position with GSN_LOOP (else to the song's
- * end); a tune's song `from` (0 its start song), until stopped; a note block once (`from` 0). Errors: GS_E_STATE,
+/* Play it, the piece played last stopped first, whatever its kind: a MOD from position `from`, going round from its
+ * restart position with GSN_LOOP (else to the song's end); a tune's song `from` (0 its start song), until stopped; a
+ * note block once (`from` 0). Errors: GS_E_STATE,
  * GS_E_BADARG (not music, flags), OODOS's (GS_E_BUSY: the SIDs a tune needs held by note music). */
 unsigned gsn_music_play(unsigned music, unsigned flags, unsigned from);
 #define GSN_LOOP 0x0001u
@@ -175,11 +188,15 @@ unsigned gsn_stream_open(const struct gsn_stream *fmt, unsigned *stream);
  * *room (may be 0) the bytes its ring has free; else 0. */
 unsigned gsn_stream_need(unsigned stream, uint32_t *room);
 
-/* Send a chunk, `bytes` from memory, by DMA (SND_LOAD's STREAM_DATA): at most the room the card said. */
+/* Send a chunk, `bytes` from memory, by DMA (SND_LOAD's STREAM_DATA). While gsn_stream_need is 1, at most its room:
+ * more is GS_E_BADARG, before OODOS is asked. On success gsn_stream_need reads 0 until the card asks again; on a
+ * failure it stays as it was, so the chunk can be sent again. */
 unsigned gsn_stream_feed(unsigned stream, const void *data, uint32_t bytes);
 
-/* Send a chunk from an open file, by DMA (SND_FLOAD): `bytes` from its position (0: the rest of the file); *loaded
- * (may be 0) the bytes sent. */
+/* Send a chunk from an open file, by DMA (SND_FLOAD): `bytes` from its position (0: the rest of the file, which must
+ * fit the room); *loaded (may be 0) the bytes sent. A file's last chunk is what remains of it: send that (or 0),
+ * then gsn_stream_end. The need and the room as gsn_stream_feed's; the file's position as gsn_sample_fload's (where
+ * it was after a refusal; where the reads stopped after a failure part way). */
 unsigned gsn_stream_ffeed(unsigned stream, unsigned file, uint32_t bytes, uint32_t *loaded);
 
 unsigned gsn_stream_end(unsigned stream);    /* no more data: what is in plays out */

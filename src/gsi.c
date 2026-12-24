@@ -2,10 +2,10 @@
  * in OODOS's input queue (IN_READ), which are kept in a ring for gsi_event; the clock is OODOS's TM_MS; the frame
  * counter counts gsd_flip's flips; the pace is a due time for each frame, waited for (TM_SLEEP) before the flip.
  *
- * (G4) The input device also carries the sound card's events, for gsn while it holds the card: GS opens the device
- * for them alone when the program hasn't (without INO_TAKE, so the console keeps its keys), and keeps them on when
- * the program opens or closes it. Events are read whenever GS needs them (gs__in_pump), so the mouse's movement is
- * gathered until the poll that reports it.
+ * (G4) While gsn holds the sound card, the input device the program opened carries the card's events too
+ * (INK_SOUND); GS never opens the device for them alone. They may be read between polls (gs__in_pump, from gsn's
+ * calls): the card's go to gsn at once, and every event read then is held in `pend` until gsi_poll applies it, so
+ * the area and gsi_event's ring change only at the poll, as G1 has it.
  *
  * Copyright (c) 2026 Jefferson J. Hunt. MIT licence (LICENSE).
  */
@@ -19,23 +19,21 @@ uint32_t gs__frames;
 #define INK_SOUND  0x20u
 #define INO_TAKE   0x0100u
 #define IEK_SOUND  6u
-#define IEF_LOST   0x80u
 
 #define RING 64u                /* events kept for gsi_event */
 #define BATCH 8u                /* events read a call */
 
 static struct gsi_state st;
-static uint8_t opened;          /* the program opened the input device (gsi_open) */
-static uint8_t dev;             /* OODOS has the device open for GS: the program's, or (G4) the sound card's events */
-static uint16_t dev_kinds;      /*   its kinds and INO_TAKE, as GS opened or enabled it */
-static uint8_t snd_want;        /* (G4) gsn holds the sound card and wants its events */
+static uint8_t opened;
+static uint16_t open_kinds;     /* (G4) IN_OPEN's kinds, the program's (INK_SOUND apart) */
+static uint8_t snd_want;        /* (G4) gsn holds the sound card: its events wanted */
+#define PEND 64u                /* (G4) events read between polls, for the next: OODOS's queue's size */
+static struct gsi_event pend[PEND];
+static uint8_t pended, pend_lost;
 static struct gsi_event ring[RING];
 static uint8_t head, kept, ring_lost;
 static struct gsi_event batch[BATCH];
 static uint16_t area_w = 640, area_h = 480;
-static int16_t acc_dx, acc_dy;  /* the mouse's movement and the losses read since the last poll: events may be read */
-static int8_t acc_wheel;        /*   between polls too (gs__in_pump, for the sound card's) */
-static uint8_t acc_lost;
 
 static uint16_t pace_hz;
 static uint8_t pace_started;
@@ -142,51 +140,6 @@ static void read_status(void)
     }
 }
 
-/* The device opened for GS with `kinds` (INK_ and INO_TAKE). */
-static unsigned dev_open(unsigned kinds)
-{
-    unsigned e = oodos_call(GS__IN_OPEN, kinds);
-
-    if (!e) {
-        dev = 1;
-        dev_kinds = (uint16_t)kinds;
-    }
-    return e;
-}
-
-static unsigned dev_close(void)
-{
-    dev = 0;
-    dev_kinds = 0;
-    return oodos_call(GS__IN_CLOSE, 0);
-}
-
-/* The device's kinds changed, INO_TAKE kept as it was opened. */
-static unsigned dev_enable(unsigned kinds)
-{
-    unsigned e = oodos_call(GS__IN_ENABLE, kinds & 0xFFu);
-
-    if (!e)
-        dev_kinds = (uint16_t)((dev_kinds & INO_TAKE) | (kinds & 0xFFu));
-    return e;
-}
-
-/* (G4) The device reopened (INO_TAKE changes only at an open): the sound card's events since the last read are
- * gone, so gsn reads what it needs from the card. */
-static unsigned dev_reopen(unsigned kinds)
-{
-    unsigned e;
-
-    if (dev)
-        dev_close();
-    e = dev_open(kinds);
-    if (e && snd_want && (kinds & 0xFFu) != INK_SOUND)
-        dev_open(INK_SOUND);    /* (the program's refused: the card's events kept) */
-    if (snd_want && gs__hooks.snd_lost)
-        gs__hooks.snd_lost();
-    return e;
-}
-
 unsigned gsi_open(unsigned kinds)
 {
     unsigned a = INK_DEVICE, e;
@@ -201,27 +154,25 @@ unsigned gsi_open(unsigned kinds)
         a |= INK_MOUSE;
     if (!(kinds & GSI_SHARE))
         a |= INO_TAKE;
+    open_kinds = (uint16_t)(a & 0xFFu);
     if (snd_want)
         a |= INK_SOUND;
-    if (!dev)
-        e = dev_open(a);
-    else if ((a & INO_TAKE) != (dev_kinds & INO_TAKE))
-        e = dev_reopen(a);      /* (open for the sound card's events alone) */
-    else
-        e = dev_enable(a);
+    e = oodos_call(GS__IN_OPEN, a);
     if (e)
         return e;
     opened = 1;
+    pended = pend_lost = 0;
     st.len = sizeof st;
     st.flags = GSI_SF_OPEN;
     clear_keys();
     st.dx = st.dy = 0;
     st.wheel = 0;
-    acc_dx = acc_dy = 0;
-    acc_wheel = 0;
-    acc_lost = 0;
     head = kept = ring_lost = 0;
     read_status();
+    /* (G4) The card's events from here (turned on, OODOS drops what the card had before): a stream's NEED still
+     * outstanding is found from the card's state. */
+    if (snd_want && gs__hooks.snd_lost)
+        gs__hooks.snd_lost();
     return GS_OK;
 }
 
@@ -231,37 +182,28 @@ unsigned gsi_close(void)
         return GS_E_INIT;
     if (!opened)
         return GS_E_STATE;
+    if (snd_want)
+        gs__in_pump();          /* (G4) the card's events waiting, to gsn first: a NEED among them kept */
     opened = 0;
     st.flags = 0;
     clear_keys();
     st.mods = st.buttons = 0;
     kept = 0;
-    if (!snd_want)
-        return dev_close();
-    /* (G4) the device kept for the sound card's events alone */
-    if (dev_kinds & INO_TAKE)
-        return dev_reopen(INK_SOUND);
-    return dev_enable(INK_SOUND);
+    pended = 0;
+    return oodos_call(GS__IN_CLOSE, 0);
 }
 
 unsigned gs__in_sound(unsigned on)
 {
     snd_want = (uint8_t)(on != 0);
-    if (on) {
-        if (!dev)
-            return dev_open(INK_SOUND);
-        return dev_enable(dev_kinds | INK_SOUND);
-    }
-    if (!dev)
-        return GS_OK;
     if (!opened)
-        return dev_close();
-    return dev_enable(dev_kinds & (uint16_t)~INK_SOUND);
+        return GS_OK;
+    return oodos_call(GS__IN_ENABLE, open_kinds | (on ? INK_SOUND : 0u));
 }
 
 unsigned gs__in_events(void)
 {
-    return dev && (dev_kinds & INK_SOUND);
+    return opened && snd_want;
 }
 
 static int16_t clamp(int32_t v, unsigned n)
@@ -291,7 +233,7 @@ static void take(const struct gsi_event *e)
     if (e->flags & GSI_EF_LOST) {
         clear_keys();
         read_status();
-        acc_lost = 1;
+        st.flags |= GSI_SF_LOST;
     }
     switch (e->kind) {
     case GSI_EV_KEY:
@@ -306,9 +248,9 @@ static void take(const struct gsi_event *e)
         break;
     case GSI_EV_MOUSE:
         st.buttons = (uint8_t)e->code;
-        acc_dx += e->x;
-        acc_dy += e->y;
-        acc_wheel += e->z;
+        st.dx += e->x;
+        st.dy += e->y;
+        st.wheel += e->z;
         st.mx = clamp((int32_t)st.mx + e->x, area_w);
         st.my = clamp((int32_t)st.my + e->y, area_h);
         break;
@@ -325,14 +267,14 @@ static void take(const struct gsi_event *e)
     keep(e);
 }
 
-/* Every event waiting read: the sound card's to gsn (and kept for gsi_event while the program has the device), the
- * rest into the area. */
-unsigned gs__in_pump(void)
+/* Every event waiting read. The sound card's go to gsn; in a poll (`now`) the rest are applied to the area, else
+ * held, with the card's, for the next poll. 0, or IN_READ's error. */
+static unsigned pump(unsigned now)
 {
     struct in_read r;
     unsigned i, e;
 
-    if (!dev)
+    if (!opened)
         return GS_OK;
     do {
         r.len = sizeof r;
@@ -346,22 +288,26 @@ unsigned gs__in_pump(void)
         for (i = 0; i < r.done; ++i) {
             const struct gsi_event *ev = &batch[i];
 
-            if ((ev->flags & IEF_LOST) && snd_want && gs__hooks.snd_lost)
-                gs__hooks.snd_lost();
-            if (ev->kind == IEK_SOUND) {
-                if (snd_want && gs__hooks.snd_event)
+            if (snd_want) {
+                if ((ev->flags & GSI_EF_LOST) && gs__hooks.snd_lost)
+                    gs__hooks.snd_lost();
+                if (ev->kind == IEK_SOUND && gs__hooks.snd_event)
                     gs__hooks.snd_event(ev);
-                if (opened) {
-                    if (ev->flags & GSI_EF_LOST)
-                        take(ev);        /* (the loss is the keys' too) */
-                    else
-                        keep(ev);
-                }
-            } else if (opened)
+            }
+            if (now)
                 take(ev);
+            else if (pended < PEND)
+                pend[pended++] = *ev;
+            else
+                pend_lost = 1;  /* (taken as a loss at the poll: the keys read afresh) */
         }
     } while (r.done == BATCH);
     return GS_OK;
+}
+
+unsigned gs__in_pump(void)
+{
+    return pump(0);
 }
 
 unsigned gsi_poll(struct gsi_state *in)
@@ -379,18 +325,21 @@ unsigned gsi_poll(struct gsi_state *in)
         if (e)
             return e;
     }
-    e = gs__in_pump();
+    st.flags &= (uint16_t)~GSI_SF_LOST;
+    st.dx = st.dy = 0;
+    st.wheel = 0;
+    for (i = 0; i < pended; ++i)        /* (G4) those read since the last poll, first */
+        take(&pend[i]);
+    pended = 0;
+    if (pend_lost) {
+        pend_lost = 0;
+        clear_keys();
+        read_status();
+        st.flags |= GSI_SF_LOST;
+    }
+    e = pump(1);
     if (e)
         return e;
-    st.flags &= (uint16_t)~GSI_SF_LOST;
-    if (acc_lost)
-        st.flags |= GSI_SF_LOST;
-    st.dx = acc_dx;
-    st.dy = acc_dy;
-    st.wheel = acc_wheel;
-    acc_dx = acc_dy = 0;
-    acc_wheel = 0;
-    acc_lost = 0;
     st.ms = gsi_ms();
     st.frame = gs__frames;
     if (in) {

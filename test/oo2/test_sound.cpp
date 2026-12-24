@@ -39,7 +39,7 @@ namespace
     // GS's own errors (gs.h).
     constexpr long GS_STATE = 130, GS_HELD = 133;
     // gsn.c's.
-    constexpr uint32_t BIG = 147456, BIG_LOOP = BIG - 16384;
+    constexpr uint32_t BIG = 147456, BIG_LOOP = BIG - 16384, STRM = 22528;
     constexpr unsigned CHUNK = 4096, CHUNKS = 6;
 
     /// mkbig.py's GSNBIG.SMP: byte i.
@@ -156,6 +156,7 @@ TEST(an_effect_is_heard_and_its_pan_and_volume_change_the_cards_output)
 {
     Snd m;
     m.run("effects", "centre");
+    CHECK(m.has("events 1"));
     CHECK(m.card().peek(DP_IEN) == 1); // the card's events asked for: its EVT interrupt on
     CHECK(m.has("playing 1"));
     const Peaks centre = m.listen();
@@ -210,31 +211,86 @@ TEST(music_starts_pauses_resumes_and_stops)
 
 // ---- streams --------------------------------------------------------------------------------------------------------
 
-// Six chunks, each sent when the card asks (its NEED, by the input queue): the stream's own frames are the chunks'
-// samples, every one, in the order sent.
+namespace
+{
+    /// GSN's stream ran to its end (`word` its step): its own frames are the chunks' samples, `bytes` of them, every
+    /// one in the order sent (chunk k's 1000 x (k + 1)), and no chunk came short of what the card asked for.
+    void stream_plays(const std::string &word, unsigned chunks, size_t bytes, Snd &m)
+    {
+        m.fw().set_stream_tap(true);
+        command(m, "GSN " + word);
+        REQUIRE(m.until("gsn: stream ended 1\r\n", 60000));
+        m.closed();
+        CHECK(m.has("chunks " + std::to_string(chunks)));
+        CHECK(m.out.find("room short") == std::string::npos);
+        const std::vector<int16_t> t = m.fw().take_stream_tap();
+        const size_t per = CHUNK / 2; // 16-bit mono: a frame each two bytes, given to both sides
+        CHECK(t.size() == bytes); // (two sides of a frame of two bytes)
+        size_t wrong = 0;
+        for (size_t i = 0; i + 1 < t.size(); i += 2)
+        {
+            const int16_t want = static_cast<int16_t>(1000 * (i / 2 / per + 1));
+            if (t[i] != want || t[i + 1] != want)
+            {
+                if (!wrong)
+                    std::printf("  frame %zu is %d, %d, not %d\n", i / 2, t[i], t[i + 1], want);
+                ++wrong;
+            }
+        }
+        CHECK(wrong == 0);
+    }
+} // namespace
+
+// Six chunks, each sent when the card asks (its NEED, by the input queue): played in the order sent.
 TEST(a_stream_asks_for_its_chunks_and_plays_them_in_order)
 {
     Snd m;
+    stream_plays("stream", CHUNKS, size_t(CHUNK) * CHUNKS, m);
+    CHECK(m.has("events 1"));
+}
+
+// The same with no input device open: the polled mode, the card's state read at each poll, no events asked for.
+TEST(a_stream_plays_in_order_in_the_polled_mode)
+{
+    Snd m;
+    stream_plays("stream polled", CHUNKS, size_t(CHUNK) * CHUNKS, m);
+    CHECK(m.has("events 0"));
+    CHECK(m.card().peek(DP_IEN) == 0); // no one listening
+}
+
+// From a file by gsn_stream_ffeed, five chunks and a half: the last chunk what remains, then the end.
+TEST(a_stream_fed_from_a_file_with_a_short_last_chunk_plays_it_all)
+{
+    Snd m;
+    stream_plays("fstream", (STRM + CHUNK - 1) / CHUNK, STRM, m);
+    CHECK(m.has("left 0"));
+    CHECK(m.has("over room 2")); // GS_E_BADARG
+    CHECK(m.has("need after refusal 1"));
+    CHECK(m.out.find("ffeed got") == std::string::npos);
+}
+
+// Across the modes: two chunks with the card's events, gsi_close (the console has its keys again), two polled,
+// gsi_open, two with events again. No need is lost at either change: every chunk plays, in order.
+TEST(a_stream_goes_on_across_the_modes_at_gsi_close_and_gsi_open)
+{
+    Snd m;
     m.fw().set_stream_tap(true);
-    command(m, "GSN stream");
+    command(m, "GSN switch");
+    REQUIRE(m.until("gsn: console keys\r\n", 60000));
+    CHECK(m.has("closed events 0"));
+    CHECK(m.card().peek(DP_IEN) == 0); // the device given back: no one listening
+    REQUIRE(m.rig.type_usb("X"));      // the console's key, as CON_IN reads it
+    REQUIRE(m.until("gsn: opened events 1\r\n", 60000));
     REQUIRE(m.until("gsn: stream ended 1\r\n", 60000));
     m.closed();
     CHECK(m.has("chunks " + std::to_string(CHUNKS)));
-    CHECK(m.out.find("room short") == std::string::npos);
     const std::vector<int16_t> t = m.fw().take_stream_tap();
-    const size_t per = CHUNK / 2; // 16-bit mono: a frame each two bytes, given to both sides
-    CHECK(t.size() == 2 * per * CHUNKS);
+    const size_t per = CHUNK / 2;
+    CHECK(t.size() == size_t(CHUNK) * CHUNKS);
     size_t wrong = 0;
     for (size_t i = 0; i + 1 < t.size(); i += 2)
-    {
-        const int16_t want = static_cast<int16_t>(1000 * (i / 2 / per + 1));
-        if (t[i] != want || t[i + 1] != want)
-        {
-            if (!wrong)
-                std::printf("  frame %zu is %d, %d, not %d\n", i / 2, t[i], t[i + 1], want);
+        if (t[i] != static_cast<int16_t>(1000 * (i / 2 / per + 1)))
             ++wrong;
-        }
-    }
     CHECK(wrong == 0);
 }
 
@@ -262,20 +318,39 @@ TEST(a_sample_larger_than_the_programs_memory_loads_from_a_file)
 
 // ---- the card's events beside the program's input ------------------------------------------------------------------
 
-// The program opens the input device for its keys while GS holds the card (the device opened afresh, the keyboard
-// taken): the card's events still come, to gsn and to gsi_event; closed again, the device stays for the card's
-// events alone, and the console has its keys back.
-TEST(the_cards_events_come_with_the_programs_input_and_after_it_closes)
+// The program's input device carries the card's events: they come to gsn and to gsi_event.
+TEST(the_cards_events_come_with_the_programs_input)
 {
     Snd m;
     command(m, "GSN shared");
     REQUIRE(m.until("gsn: closed\r\n", 60000));
     REQUIRE(prompt(m));
+    CHECK(m.has("events 0")); // (before gsi_open: polled)
+    CHECK(m.has("input events 1"));
     CHECK(m.has("input event 1"));
     CHECK(m.has("input playing 0"));
-    CHECK(m.has("after close done 1"));
     CHECK(m.card().handles() == 0);
     CHECK(m.card().peek(DP_IEN) == 0); // no one listening
+}
+
+// Keys and the mouse while GS holds the card: gsn_wait reads the events waiting, but the area changes only at
+// gsi_poll (G1's contract), and gsi_event gives key A's press, then its release.
+TEST(keys_and_the_mouse_change_only_at_gsi_poll_while_the_card_is_held)
+{
+    Snd m;
+    constexpr uint8_t KEY_A = 0x04, ESCAPE = 0x29;
+    m.run("keys", "keys ready");
+    REQUIRE(m.rig.usb_key(KEY_A, true));
+    REQUIRE(m.until("gsn: event down\r\n"));
+    m.rig.session().usb()->mouse_move(5, -3);
+    REQUIRE(m.until("gsn: mouse before poll 320 after 325\r\n"));
+    REQUIRE(m.rig.usb_key(KEY_A, false));
+    REQUIRE(m.until("gsn: event up\r\n"));
+    REQUIRE(m.rig.usb_key(ESCAPE, true));
+    m.rig.usb_key(ESCAPE, false);
+    m.closed();
+    CHECK(m.has("held before poll 0 after 1"));
+    CHECK(m.has("held before poll 1 after 0"));
 }
 
 // ---- the card, one program at a time --------------------------------------------------------------------------------

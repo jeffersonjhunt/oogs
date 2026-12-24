@@ -26,8 +26,8 @@ cl65 -t oodos -O -I <oogs>/include -o GAME.816 game.c <oogs>/build/oogs.lib
 
 `-t oodos` is OOCC's LARGE model, the one OODOS's programs use; GS is built in it and links into no other. GS's code is
 in the `LIBCODE` segment, beside OOCC's C library, so it takes nothing from the bank the program's own `CODE` fills.
-Its data (about 2.8 KB: its surface table, the input area and the events kept, and its table of the sound card's
-objects) is in the program's data bank. GS calls
+Its data (about 3.8 KB: its surface table, the input area and the events kept and those read between polls, and its table of
+the sound card's objects) is in the program's data bank. GS calls
 OODOS through OOCC's `<oodos.h>` (`oodos_call`), so a program needs nothing else of OODOS's to link it.
 
 Assembly calls GS by the same convention, OOCC's (its `spec/abi-65816.md`): the first argument in A (and X), the rest
@@ -311,7 +311,7 @@ event that says the keyboard went clears the keys and modifiers; one that says t
 
 `struct gsi_event` is OODOS's input event, 16 bytes, as `IN_READ` gives it: `kind` (`GSI_EV_KEY`, `GSI_EV_MOUSE`,
 `GSI_EV_GAME`, `GSI_EV_DEVICE`, `GSI_EV_PAD`, and `GSI_EV_SOUND`, the sound card's while GS holds it:
-[sound.md](sound.md#the-cards-events)), `flags` (`GSI_EF_UP`, `GSI_EF_REPEAT`, `GSI_EF_CHAR`, `GSI_EF_LOST`),
+[sound.md](sound.md#the-cards-events-or-the-polled-mode)), `flags` (`GSI_EF_UP`, `GSI_EF_REPEAT`, `GSI_EF_CHAR`, `GSI_EF_LOST`),
 `unit`, `mods`, `time`, `code` (a key's usage; the mouse's buttons), `x`, `y`, `z`, `ch` (the character a key made).
 
 ### The calls
@@ -321,7 +321,8 @@ are the program's alone unless `GSI_SHARE`. `gsi_poll` and `gsi_wait` open it wi
 hasn't. Errors: `GS_E_NODEV` (no USB card), `GS_E_BUSY` (another program has it, or GS has).
 
 `unsigned gsi_close(void)`: given back (and at `gs_shutdown`, and by OODOS at the program's end). While GS holds the
-sound card, GS keeps the device open for the card's events alone ([sound.md](sound.md#the-cards-events)).
+sound card, the device carries the card's events too; closing it puts GS's sound in the polled mode
+([sound.md](sound.md#the-cards-events-or-the-polled-mode)).
 
 `unsigned gsi_poll(struct gsi_state *in)`: the area brought up to date; `in` (may be 0) a copy, as its `len` allows.
 

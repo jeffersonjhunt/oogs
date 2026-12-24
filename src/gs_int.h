@@ -182,11 +182,10 @@ void gs__display_reset(void);   /* gs_init's: the display's settings as they sta
 extern uint32_t gs__frames;
 void gs__pace_wait(void);
 void gs__time_reset(void);
-/* (G4) The input device for the sound card's events: gs__in_sound(1) asks for them (INK_SOUND), opening the device
- * for them alone if the program hasn't opened it; 0 stops them, giving the device back if only they had it. 0, or
- * the error that left them off. gs__in_pump reads every event waiting into GS (gsi_poll's reads): the sound card's
- * go to gs__hooks.snd_event; the rest to the input area, if the program opened it (0, or IN_READ's error). gs__in_events: the device is
- * open with the card's events on. */
+/* (G4) The sound card's events by the input device: gs__in_sound(1) wants them (INK_SOUND on the program's device,
+ * if it has it open, now or at gsi_open), 0 not; the device is never opened for them alone. gs__in_pump reads every
+ * event waiting: the card's go to gs__hooks.snd_event at once; the rest, with the card's, wait for gsi_poll (0, or
+ * IN_READ's error). gs__in_events: the card's events come (the device open, and wanted). */
 unsigned gs__in_sound(unsigned on);
 unsigned gs__in_pump(void);
 unsigned gs__in_events(void);
