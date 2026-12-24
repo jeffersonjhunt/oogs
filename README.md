@@ -21,11 +21,12 @@ a game links OOGS alone. OOGS lives outside OODOS, which ships only OOUI, the te
 OOGS is part of the One Off Computer System (OOCS): the repository `oocs` holds what crosses the repositories.
 
 **Status:** G1, the core (oogs issue 3): `gs_init` and the caps, the display (modes, front and back buffers and the
-flip, palettes and fades, the two layers), surfaces locked through the aperture, rectangles moved through it, input
-(a state area and events) and the frame clock, on today's OODOS 2 (2.12 or later) and the OO-2's card; G2, drawing (oogs issue 4): draw lists of fills,
-copies, blits, lines and text, sprites with banks and animation, tile layers with a scrolled world, and fonts. Not
-yet: DMA transfers (G3), sound (G4), the games' renderers (G5, G6) and
-assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
+flip, palettes and fades, the two layers), surfaces locked through the aperture, rectangles moved through it, input (a
+state area and events) and the frame clock, on today's OODOS 2 (2.12 or later) and the OO-2's card; G2, drawing (oogs
+issue 4): draw lists of fills, copies, blits, lines and text, sprites with banks and animation, tile layers with a
+scrolled world, and fonts; G3, DMA transfers (oogs issue 7): rectangles to and from the program's memory by DMA where
+OODOS has it (2.14), and surfaces loaded straight from files by DMA. Not yet: sound (G4), the games' renderers (G5, G6)
+and assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
 the work is on the OOCS project board on Gitea.
 
 Building and using it
@@ -58,10 +59,12 @@ while (!quit) {
 gs_shutdown();
 ```
 
-[docs/reference.md](docs/reference.md) and [docs/drawing.md](docs/drawing.md) are the programmer's reference: every call, its records and errors, and what
-today's OODOS sets the limits of (the flip waits for the blank in the call until OODOS has vertical blank events; the
-input area is GS's own, up to date at each poll). The tests run on the emulated OO-2 under OODOS
-([test/README.md](test/README.md)); [CHANGELOG.md](CHANGELOG.md) says what each step added.
+[docs/reference.md](docs/reference.md), [docs/drawing.md](docs/drawing.md) and [docs/transfers.md](docs/transfers.md)
+are the programmer's reference: every call, its records and errors, and what today's OODOS sets the limits of (the flip
+waits for the blank in the call until OODOS has vertical blank events; the input area is GS's own, up to date at each
+poll). [docs/transfers.md](docs/transfers.md#how-data-moves-on-the-oo-2), "How data moves on the OO-2", says how files
+and pictures reach memory and the card by DMA, and which call to use when. The tests run on the emulated OO-2 under
+OODOS ([test/README.md](test/README.md)); [CHANGELOG.md](CHANGELOG.md) says what each step added.
 
 Licence and trademarks
 ----------------------
