@@ -17,10 +17,19 @@ it says, the frame's pixels, the card's registers and its memory. Every wait is 
 idle, a frame drawn. The cases about bitmap 256 WIDE and BANK surfaces boot the kit with the video card's firmware
 1.1 (`oo2/0.15`) as well.
 
-G2's drawing is [oo2/test_draw.cpp](oo2/test_draw.cpp), by `GSG` ([oo2/progs/gsg.c](oo2/progs/gsg.c)); G4's sound is
-[oo2/test_sound.cpp](oo2/test_sound.cpp), by `GSN` ([oo2/progs/gsn.c](oo2/progs/gsn.c)), at the main screen's shell
-(the card's events come by the input device, which is the main screen's; some steps run in the polled mode, without
-it). It listens to the card's output by the
-test API's taps (each side's loudest sample over so many frames, and a stream's own frames), reads the card's store,
-and loads `SYSTEM:/GSNBIG.SMP`, a sample of 144 KB, and `SYSTEM:/GSNSTRM.RAW`, a stream's file, that
-[oo2/mkbig.py](oo2/mkbig.py) makes for the card.
+G2's drawing is [oo2/test_draw.cpp](oo2/test_draw.cpp) with `GSG.816` ([oo2/progs/gsg.c](oo2/progs/gsg.c)); G3's
+transfers are [oo2/test_xfer.cpp](oo2/test_xfer.cpp) with `GSX.816` ([oo2/progs/gsx.c](oo2/progs/gsx.c)) and the files
+[oo2/mkdata.py](oo2/mkdata.py) makes, in `SYSTEM:/GS` on the tests' card. One path is untested: GS's fall back to the
+aperture, for good, when a card refuses rectangle transfers (`GS_E_UNSUPP` from `VID_WRITE`). Every kit's video card
+has them, firmware 1.0 and 1.1 alike, so the rig can't make the refusal. Its measurement of how a 64 KB surface
+reaches the card runs only when asked, and prints the times, checking none of them:
+
+```
+OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-build/test_gs_xfer
+```
+
+G4's sound is [oo2/test_sound.cpp](oo2/test_sound.cpp) with `GSN.816` ([oo2/progs/gsn.c](oo2/progs/gsn.c)), at the
+main screen's shell (the card's events come by the input device, which is the main screen's; some steps run in the
+polled mode, without it). It listens to the card's output by the test API's taps (each side's loudest sample over so
+many frames, and a stream's own frames), reads the card's store, and loads `SYSTEM:/GSNBIG.SMP`, a sample of 144 KB,
+and `SYSTEM:/GSNSTRM.RAW`, a stream's file, that [oo2/mkbig.py](oo2/mkbig.py) makes for the card.

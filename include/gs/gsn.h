@@ -11,6 +11,7 @@
  * - **Loads go by DMA.** From memory, OODOS's SND_LOAD moves the bytes (they may cross banks). From a file, OODOS's
  *   SND_FLOAD reads it a piece at a time into a buffer of its own and moves each piece to the card, so a sample, a
  *   MOD or a stream's chunk larger than the program's memory loads as easily as a small one: the `_fload` calls.
+ *   docs/transfers.md, "Sound's loads and streams", says which to use.
  * - **Two modes, by the input device** (the owner, 2026-12-23). GS never takes the input device for sound: it has
  *   one owner at a time, and taking it would refuse every other program's input. While the program has it open
  *   (gsi_open), the card's events come through it (INK_SOUND): a voice done, a stream's need for data, music's end,

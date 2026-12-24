@@ -14,6 +14,9 @@
  * oodos.h's or os.h's spellings. */
 #define GS__OS_VERSION  0x0000u
 #define GS__OS_CARDS    0x0008u
+#define GS__FS_OPEN     0x0304u
+#define GS__FS_CLOSE    0x0305u
+#define GS__FS_SEEK     0x0308u
 #define GS__VID_INFO    0x1000u
 #define GS__VID_OPEN    0x1001u
 #define GS__VID_CLOSE   0x1002u
@@ -26,8 +29,11 @@
 #define GS__VID_LAYER   0x1009u
 #define GS__VID_DISPLAY 0x100Au
 #define GS__VID_DRAW    0x100Cu
+#define GS__VID_FLOAD   0x100Du
 #define GS__VID_MODE    0x100Eu
 #define GS__VID_SCREEN  0x100Fu
+#define GS__VID_WRITE   0x1010u
+#define GS__VID_READ    0x1011u
 #define GS__SND_INFO    0x1100u
 #define GS__SND_OPEN    0x1101u
 #define GS__SND_CLOSE   0x1102u
@@ -70,6 +76,28 @@ struct gs__vid_range {          /* VID_PALSET and VID_PALGET, 10 bytes */
 
 struct gs__vid_layer {          /* VID_LAYER, 20 bytes */
     uint16_t len, layer, which, flags, config, map, tile, hscroll, vscroll, palofs;
+};
+
+struct gs__vid_rect {           /* VID_WRITE and VID_READ, 18 bytes (OODOS 2.14, video interface 6) */
+    uint16_t len, surf, flags, x, y, w, h;
+    uint32_t buf;               /* the program's memory, a 24-bit address */
+};
+
+struct gs__vid_fload {          /* VID_FLOAD, 16 bytes */
+    uint16_t len, surf, file, flags;
+    uint32_t offset, length;    /* length: in, the bytes (0: to the file's end); out, the bytes loaded */
+};
+
+struct gs__fs_open {            /* FS_OPEN, 8 bytes */
+    uint16_t len, mode;
+    const char *path;
+};
+#define GS__FSO_READ 0x0001u
+
+struct gs__fs_seek {            /* FS_SEEK, 10 bytes */
+    uint16_t len, handle;
+    uint32_t offset;
+    uint16_t whence;            /* 0: from the start */
 };
 
 struct gs__vid_display {        /* VID_DISPLAY, 10 bytes */
@@ -146,6 +174,11 @@ struct gs__hw {
     unsigned (*sprites)(unsigned first, unsigned count, const void *entries);
     unsigned (*font_open)(struct gs__fnt_open *b);
     unsigned (*font_close)(unsigned font);
+    /* G3's DMA (gst.c): a rectangle from or into the program's memory (VID_WRITE, VID_READ: OODOS's video interface
+     * 6, caps GSC_RECT), and a surface's bytes from a file (VID_FLOAD). Each back once every byte has moved. */
+    unsigned (*write)(const struct gs__vid_rect *b);
+    unsigned (*read)(const struct gs__vid_rect *b);
+    unsigned (*fload)(struct gs__vid_fload *b);
     /* G4's sound (gsn.c): OODOS's sound group. `load` is SND_LOAD's, or SND_FLOAD's with `file` set; `cmd` gives
      * back A (SOP_STREAM_OPEN's handle) in *a. */
     unsigned (*snd_open)(void);
@@ -189,6 +222,9 @@ void gs__time_reset(void);
 unsigned gs__in_sound(unsigned on);
 unsigned gs__in_pump(void);
 unsigned gs__in_events(void);
+
+/* gst.c: the transfers' path put back to GST_AUTO (gs_init's). */
+void gs__xfer_reset(void);
 
 /* The hooks: where a later module (G2's drawing) learns what G1 did under it, so it can drop what it kept. Each is 0
  * until that module sets it, and G1 calls only those set. Private, as all here: a program never sets one.

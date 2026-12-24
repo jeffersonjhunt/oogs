@@ -6,7 +6,7 @@ beside its declaration; where the two differ, that is a fault to fix. The rules 
 ([reference.md](reference.md)): OOCC's calling convention, 0 or an error, records versioned by their length.
 
 - [The card](#the-card)
-- [How data moves on the OO-2](#how-data-moves-on-the-oo-2)
+- [Loads by DMA](#loads-by-dma)
 - [Effects](#effects)
 - [Music](#music)
 - [Streams](#streams)
@@ -51,54 +51,14 @@ the program's until `gsn_free`, `gsn_close` or its end. A program has 256 at onc
 `gsn_volume(left, right)` sets the master volumes, `gsn_mix(source, level)` one source's level (`GSN_SRC_TUNES`,
 `_NOTES`, `_EFFECTS`, `_STREAMS`, `_BEEP`, `_MOD`), each 0-255 with 255 unity.
 
-## How data moves on the OO-2
+## Loads by DMA
 
-The sound card has no aperture: everything a program plays reaches the card by **DMA**, on the card's channel, and
-GS's sound loads never copy a byte through the CPU. There are two ways in, and every GS load has both:
-
-| From | GS's calls | OODOS's | What moves the bytes |
-|---|---|---|---|
-| the program's memory | `gsn_sample_load`, `gsn_music_load`, `gsn_stream_feed` | `SND_LOAD` | DMA from the program's buffer, anywhere in RAM below `$F00000` (it may cross banks) |
-| a file the program has open | `gsn_sample_fload`, `gsn_music_fload`, `gsn_stream_ffeed` | `SND_FLOAD` | OODOS reads the file a piece at a time (4 KB) into a buffer of its own and moves each piece by DMA |
-
-**Load from a file whenever the sound is on a disk.** `SND_FLOAD` is what makes a file load cheap: the program
-doesn't read the file (no `FS_READ` into its own memory, no buffer of its own), and the sound may be larger than the
-program's memory, since only OODOS's buffer holds any of it, a piece at a time. A sample, a MOD or a stream's chunk of
-any size loads the same way, on any volume, OOFS or CP/M. The file handle is OODOS's (`FS_OPEN`'s), open for reading;
-the load starts at the file's position and leaves it past the bytes loaded, so a stream's chunks can come from one
-file, a call each:
-
-```c
-struct oodos_fs_open o = { sizeof o, FSO_READ, "SOUNDS:/SPEECH.RAW" };
-struct oodos_fs_seek k = { sizeof k, 0, 0, FSS_END };
-uint32_t room, left, n;
-
-oodos_callp(FS_OPEN, &o);               /* the handle in oodos_a */
-fh = oodos_a;
-k.handle = fh;
-oodos_callp(FS_SEEK, &k);               /* its length, in oodos_x and oodos_a */
-left = (uint32_t)oodos_x << 16 | oodos_a;
-k.whence = FSS_SET;
-oodos_callp(FS_SEEK, &k);               /* and back to its start */
-...
-if (left && gsn_stream_need(s, &room)) {
-    n = left < room ? left : room;      /* the last chunk: what remains */
-    if (n > CHUNK)
-        n = CHUNK;
-    if (!gsn_stream_ffeed(s, fh, n, 0)) /* the next chunk, by DMA from the file */
-        left -= n;
-    if (!left)
-        gsn_stream_end(s);
-}
-```
-
-A chunk over the room the card said is refused (`GS_E_BADARG`) before OODOS is asked, and a load that fails leaves
-the need standing, so the chunk can be sent again. **The file's position after a failure:** a load refused before a
-byte is read (no bytes from the position, a length past the end, a handle not open) leaves it where it was; a read
-error part way, or the card's refusal of what came, leaves it wherever the reads stopped, so seek back before trying
-again.
-
-A load from memory is for sound the program makes or changes itself, or has in memory already.
+Every sound reaches the card by DMA, from the program's memory (`gsn_sample_load`, `gsn_music_load`,
+`gsn_stream_feed`: OODOS's `SND_LOAD`) or straight from a file it has open (`gsn_sample_fload`, `gsn_music_fload`,
+`gsn_stream_ffeed`: `SND_FLOAD`), never through the CPU. Which to use, a stream fed from a file chunk by chunk, and
+where a failed load leaves the file's position are in
+[transfers.md, "Sound's loads and streams"](transfers.md#sounds-loads-and-streams-snd_load-and-snd_fload), beside how
+the rest of a program's data moves.
 
 ## Effects
 

@@ -15,14 +15,35 @@
   - **streams:** PCM or MP3 in chunks, each sent when the card asks (its `NEED` event), never by the clock; a chunk
     over the room refused, and a failed one leaves the need standing;
   - **loads by DMA:** from memory (`SND_LOAD`) and from an open file (`SND_FLOAD`, the `_fload` and `_ffeed`
-    calls), so a sound larger than the program's memory loads as a small one does; "How data moves on the OO-2"
-    says which to use;
+    calls), so a sound larger than the program's memory loads as a small one does; "Sound's loads and streams"
+    in [docs/transfers.md](docs/transfers.md) says which to use;
   - **two modes, by the input device:** GS never takes it for sound; while the program has it open the card's
     events come through it (and to `gsi_event` as `GSI_EV_SOUND`, `struct gsn_event`), else GS polls the card's
     state; `gsn_events` says which, and moving between them at `gsi_open` and `gsi_close` loses no stream's need;
   - **the input area still changes only at `gsi_poll`:** events read between polls (by `gsn_poll`, `gsn_wait`,
     `gsn_play`) wait for it;
   - the hardware layer's sound entries in the one table; GSN.816 and test_sound on the emulated OO-2.
+- **G3, DMA transfers, from memory and from files** (oogs#7), every call by OOCC's calling convention, OOCC 1.11.0 or
+  later:
+  - **from memory:** `gst_upload` and `gst_download` move a rectangle by DMA (OODOS 2.14's `VID_WRITE` and
+    `VID_READ`, caps `GSC_RECT`) when it is large enough (packed rows: 64 bytes or more, `GST_DMA_MIN`; rows apart in
+    memory: each row 384 bytes or more, `GST_DMA_ROW_MIN`, one call a row), the surface isn't locked and the memory
+    is below the aperture; else through the aperture, as G1 did, which stays the path on an older OODOS and on a card
+    that refuses rectangles. G1's calls are unchanged. `gst_path` forces the aperture (`GST_APERTURE`) or DMA
+    (`GST_DMA`), or goes back to GS's choice (`GST_AUTO`, what `gs_init` starts with). A surface moved by DMA, or one
+    a DMA transfer or a load failed on, is out of the aperture after (`GSS_MAPPED` clear);
+  - **from files:** `gst_fload` loads a surface, or a run of its bytes at an offset, from a file the program has open,
+    and `gst_fload_path` from a file by its path, which GS opens and closes. Both use OODOS's `VID_FLOAD`: file to card
+    by DMA, never through the program's memory, so a surface larger than the program's free memory loads. They load
+    bytes, not rectangles: a file's layout must match the surface's. `*loaded` is 0 after any error. Errors come back as
+    GS's (`GS_E_ISDIR` added to `gs.h`);
+  - **the guide:** [docs/transfers.md](docs/transfers.md), with "How data moves on the OO-2": file reads (`FS_READ`) are
+    DMA from the SD card to the program's memory (with an example by `struct oodos_fs_rw`), C's `read()` doesn't link in
+    OOCC 1.11.0 (oocc issue 174) and `fread()` adds a copy by the CPU (oocc issue 177), and which call to use when, with
+    the times measured on the emulator (a 64 KB surface by `VID_FLOAD`, by `FS_READ` and `VID_WRITE`, and through the
+    aperture);
+  - the hardware table has G3's entries (`write`, `read`, `fload`); the tests' card carries GSX.816 and its files.
+
 - **G2, drawing** (oogs#4), on G1's display and surfaces, every call by OOCC's calling convention:
   - **draw lists** (`gsl_`): fills, outlines, lines, copies, blits (AND, OR, XOR, a see-through key, 1-bit pictures
     expanded to colours) and text queued in the card's own command form and sent at once; fills, copies and blits
