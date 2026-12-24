@@ -23,9 +23,10 @@ OOGS is part of the One Off Computer System (OOCS): the repository `oocs` holds 
 **Status:** G1, the core (oogs issue 3): `gs_init` and the caps, the display (modes, front and back buffers and the
 flip, palettes and fades, the two layers), surfaces locked through the aperture, rectangles moved through it, input
 (a state area and events) and the frame clock, on today's OODOS 2 (2.12 or later) and the OO-2's card; G2, drawing (oogs issue 4): draw lists of fills,
-copies, blits, lines and text, sprites with banks and animation, tile layers with a scrolled world, and fonts. Not
-yet: DMA transfers (G3), sound (G4), the games' renderers (G5, G6) and
-assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
+copies, blits, lines and text, sprites with banks and animation, tile layers with a scrolled world, and fonts; G4,
+sound (oogs issue 8): effects with volume, pan and pitch, music (MOD, `.sid` tunes, note blocks) and streams fed as
+the card asks, loaded by DMA from memory or from a file. Not yet: DMA transfers (G3), the games' renderers (G5, G6)
+and assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
 the work is on the OOCS project board on Gitea.
 
 Building and using it

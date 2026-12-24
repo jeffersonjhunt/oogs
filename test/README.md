@@ -16,3 +16,9 @@ others). [oo2/test_core.cpp](oo2/test_core.cpp) types `GST` at the shell with a 
 it says, the frame's pixels, the card's registers and its memory. Every wait is on a condition: a line said, the card
 idle, a frame drawn. The cases about bitmap 256 WIDE and BANK surfaces boot the kit with the video card's firmware
 1.1 (`oo2/0.15`) as well.
+
+G2's drawing is [oo2/test_draw.cpp](oo2/test_draw.cpp), by `GSG` ([oo2/progs/gsg.c](oo2/progs/gsg.c)); G4's sound is
+[oo2/test_sound.cpp](oo2/test_sound.cpp), by `GSN` ([oo2/progs/gsn.c](oo2/progs/gsn.c)), at the main screen's shell
+(the card's events come by the input device, which is the main screen's). It listens to the card's output by the
+test API's taps (each side's loudest sample over so many frames, and a stream's own frames), reads the card's store,
+and loads `SYSTEM:/GSNBIG.SMP`, a sample of 144 KB that [oo2/mkbig.py](oo2/mkbig.py) makes for the card.

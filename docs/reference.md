@@ -3,7 +3,7 @@
 OOGS ("GS") is a static library a program links: `build/oogs.lib`, with the headers in `include/`. A program includes
 `<gs.h>` alone, which brings the modules' headers. This reference covers G1: the core (`gs_`), the display (`gsd_`),
 surfaces (`gss_`), transfers (`gst_`), and input and timing (`gsi_`); [drawing.md](drawing.md) covers G2: draw lists
-(`gsl_`) and sprites, tiles and fonts (`gsp_`). The headers say the same of each call, beside
+(`gsl_`) and sprites, tiles and fonts (`gsp_`); [sound.md](sound.md) covers G4: sound (`gsn_`). The headers say the same of each call, beside
 its declaration; where the two differ, that is a fault to fix.
 
 - [Building a program with GS](#building-a-program-with-gs)
@@ -26,7 +26,8 @@ cl65 -t oodos -O -I <oogs>/include -o GAME.816 game.c <oogs>/build/oogs.lib
 
 `-t oodos` is OOCC's LARGE model, the one OODOS's programs use; GS is built in it and links into no other. GS's code is
 in the `LIBCODE` segment, beside OOCC's C library, so it takes nothing from the bank the program's own `CODE` fills.
-Its data (about 2.5 KB: its surface table, the input area and the events kept) is in the program's data bank. GS calls
+Its data (about 2.8 KB: its surface table, the input area and the events kept, and its table of the sound card's
+objects) is in the program's data bank. GS calls
 OODOS through OOCC's `<oodos.h>` (`oodos_call`), so a program needs nothing else of OODOS's to link it.
 
 Assembly calls GS by the same convention, OOCC's (its `spec/abi-65816.md`): the first argument in A (and X), the rest
@@ -37,11 +38,12 @@ on the stack, `JSL` to the call's name with a `_` before it.
 - **A call returns 0 or an error.** OODOS's errors come through as OODOS numbers them (`GS_E_BADARG` 2,
   `GS_E_APERTURE` 25 and the rest in `gs.h`); GS's own are from `$80`: `GS_E_VERSION`, `GS_E_INIT` (gs_init not
   called, or twice), `GS_E_STATE` (not now: no display, no buffers, a surface not locked), `GS_E_NOMODE`,
-  `GS_E_FORMAT`. The few calls that return something else say so: `gss_addr`, `gsi_event`, `gsi_ms`, `gsi_frame`,
-  `gsd_front`, `gsd_back`, `gs_caps`, `gsi_state`.
+  `GS_E_FORMAT`, and G4's `GS_E_HELD` (another program holds the sound card). The few calls that return something
+  else say so: `gss_addr`, `gsi_event`, `gsi_ms`, `gsi_frame`, `gsd_front`, `gsd_back`, `gs_caps`, `gsi_state`,
+  and G4's `gsn_playing`, `gsn_music_state`, `gsn_stream_need` and `gsn_stream_state`.
 - **A record grows only at its end.** Every record GS fills (`gs_caps`, `gsd_modeinfo`, `gsd_screen`, `gsi_state`)
   starts with `len`: the program sets it to `sizeof` the record it was built with, and GS fills that much, setting
-  `len` to the bytes filled. A record the program gives (`gsd_layer`) starts with `len` too: GS reads that much, and
+  `len` to the bytes filled. A record the program gives (`gsd_layer`, `gsn_sample`, `gsn_stream`) starts with `len` too: GS reads that much, and
   a field past it is one the program didn't know. A later GS adds fields after the last, never otherwise.
 - **The published records are read, not written.** `struct gss_surface` and `struct gsi_state` are GS's; a program
   reads their fields. Anything named `gs__` is private.
@@ -87,7 +89,8 @@ of it by its own arithmetic.
 The first call. `version` is `GS_VERSION` as the program was built: a program built for another major, or a later
 minor, is refused (`GS_E_VERSION`). `caps` (may be 0) is filled as its `len` allows. GS reads OODOS's version and its
 groups' interfaces (`OS_VERSION`), the video card (`VID_INFO`, `VID_MODE`), the cards fitted (`OS_CARDS`, for the USB
-card) and the OO-AP (`AP_INFO`). It takes nothing: the display is `gsd_mode`'s and the input device `gsi_open`'s.
+card), the OO-AP (`AP_INFO`) and the sound card (`SND_INFO`). It takes nothing: the display is `gsd_mode`'s, the input
+device `gsi_open`'s and the sound card `gsn_open`'s.
 With a video card, GS needs OODOS 2.12 or later (the video group's interface 4: the card's list of modes, which
 `gsd_mode` chooses from); before it, `gs_init` returns `GS_E_UNSUPP` and GS isn't started. `gs_init` sets
 `gsd_interval` back to 1 and `gsi_pace` to off.
@@ -107,6 +110,7 @@ The caps, `struct gs_caps`:
 | `vid_free` | its memory free at `gs_init`, in bytes |
 | `ap_base`, `ap_size` | the aperture: `$F00000`, 512 KB |
 | `modes` | the screen modes the card lists |
+| `snd_iface`, `snd_fw`, `snd_features`, `snd_mem`, `snd_free` | (G4) the sound card: [sound.md](sound.md#the-card) |
 
 | Flag | Value | What |
 |---|---|---|
@@ -122,6 +126,7 @@ The caps, `struct gs_caps`:
 | `GSC_INWAIT` | `$0200` | `IN_WAIT` (OODOS 2.7) |
 | `GSC_OOAP` | `$0400` | an OO-AP is fitted |
 | `GSC_VBLANK` | `$0800` | vertical blank as an event: not in OODOS yet (O3, oodos issue 199); 0 |
+| `GSC_SOUND` | `$1000` | a sound card is up (G4: `gsn_open`) |
 
 Errors: `GS_E_VERSION`, `GS_E_INIT` (called twice), `GS_E_BADARG` (`caps->len` under 2).
 
@@ -131,7 +136,7 @@ Errors: `GS_E_VERSION`, `GS_E_INIT` (called twice), `GS_E_BADARG` (`caps->len` u
 
 ### gs_shutdown
 
-`unsigned gs_shutdown(void)`: the input device given back, every surface GS made freed, the display given back. The
+`unsigned gs_shutdown(void)`: the sound card given back (`gsn_close`), the input device given back, every surface GS made freed, the display given back. The
 program leaves nothing behind; OODOS would do the same at its end however it ended. Surfaces left after `gsd_close`
 are freed too: OODOS frees a surface only for the program holding the display, so GS takes it back for the moment, in
 the mode shown (`VID_OPEN` with `VSM_CURRENT`), frees them and gives it back; if another program holds it then, OODOS
@@ -305,7 +310,8 @@ only the last key pressed, so that one may come back with its next repeat, and n
 event that says the keyboard went clears the keys and modifiers; one that says the mouse went, its buttons.
 
 `struct gsi_event` is OODOS's input event, 16 bytes, as `IN_READ` gives it: `kind` (`GSI_EV_KEY`, `GSI_EV_MOUSE`,
-`GSI_EV_GAME`, `GSI_EV_DEVICE`, `GSI_EV_PAD`), `flags` (`GSI_EF_UP`, `GSI_EF_REPEAT`, `GSI_EF_CHAR`, `GSI_EF_LOST`),
+`GSI_EV_GAME`, `GSI_EV_DEVICE`, `GSI_EV_PAD`, and `GSI_EV_SOUND`, the sound card's while GS holds it:
+[sound.md](sound.md#the-cards-events)), `flags` (`GSI_EF_UP`, `GSI_EF_REPEAT`, `GSI_EF_CHAR`, `GSI_EF_LOST`),
 `unit`, `mods`, `time`, `code` (a key's usage; the mouse's buttons), `x`, `y`, `z`, `ch` (the character a key made).
 
 ### The calls
@@ -314,7 +320,8 @@ event that says the keyboard went clears the keys and modifiers; one that says t
 are the program's alone unless `GSI_SHARE`. `gsi_poll` and `gsi_wait` open it with keys and the mouse if the program
 hasn't. Errors: `GS_E_NODEV` (no USB card), `GS_E_BUSY` (another program has it, or GS has).
 
-`unsigned gsi_close(void)`: given back (and at `gs_shutdown`, and by OODOS at the program's end).
+`unsigned gsi_close(void)`: given back (and at `gs_shutdown`, and by OODOS at the program's end). While GS holds the
+sound card, GS keeps the device open for the card's events alone ([sound.md](sound.md#the-cards-events)).
 
 `unsigned gsi_poll(struct gsi_state *in)`: the area brought up to date; `in` (may be 0) a copy, as its `len` allows.
 

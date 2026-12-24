@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **G4, sound** (oogs#8), over OODOS's sound group (interface 3), every call by OOCC's calling convention
+  ([docs/sound.md](docs/sound.md)):
+  - **the card** (`gsn_`): `gsn_open` takes it, one program at a time, `GS_E_HELD` if another holds it;
+    `gsn_close` and `gs_shutdown` give it back; the caps say what it has (`GSC_SOUND`, `snd_iface`, `snd_fw`,
+    `snd_features`, `snd_mem`, `snd_free`, the caps record grown at its end); the master volumes and the mix;
+  - **effects:** a sample loaded once with its format (`struct gsn_sample`), played on a free voice with its
+    volume, pan, pitch and priority; stopped; `gsn_playing` by the card's own events;
+  - **music:** MODs, `.sid` tunes and note blocks: played, paused, resumed, stopped, their volume and state;
+  - **streams:** PCM or MP3 in chunks, each sent when the card asks (its `NEED` event), never by the clock;
+  - **loads by DMA:** from memory (`SND_LOAD`) and from an open file (`SND_FLOAD`, the `_fload` and `_ffeed`
+    calls), so a sound larger than the program's memory loads as a small one does; "How data moves on the OO-2"
+    says which to use;
+  - **the card's events** by the input device: opened for them alone when the program hasn't (the console keeps
+    its keys), kept on through `gsi_open` and `gsi_close`, read at every poll, and given to `gsi_event` as
+    `GSI_EV_SOUND` (`struct gsn_event`); the mouse's movement now gathered until the poll that reports it;
+  - the hardware layer's sound entries in the one table; GSN.816 and test_sound on the emulated OO-2.
 - **G2, drawing** (oogs#4), on G1's display and surfaces, every call by OOCC's calling convention:
   - **draw lists** (`gsl_`): fills, outlines, lines, copies, blits (AND, OR, XOR, a see-through key, 1-bit pictures
     expanded to colours) and text queued in the card's own command form and sent at once; fills, copies and blits

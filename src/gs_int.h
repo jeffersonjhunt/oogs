@@ -28,10 +28,18 @@
 #define GS__VID_DRAW    0x100Cu
 #define GS__VID_MODE    0x100Eu
 #define GS__VID_SCREEN  0x100Fu
+#define GS__SND_INFO    0x1100u
+#define GS__SND_OPEN    0x1101u
+#define GS__SND_CLOSE   0x1102u
+#define GS__SND_LOAD    0x1103u
+#define GS__SND_FREE    0x1104u
+#define GS__SND_CMD     0x1105u
+#define GS__SND_FLOAD   0x1106u
 #define GS__IN_OPEN     0x1200u
 #define GS__IN_CLOSE    0x1201u
 #define GS__IN_READ     0x1202u
 #define GS__IN_STATUS   0x1204u
+#define GS__IN_ENABLE   0x1205u
 #define GS__IN_WAIT     0x1207u
 #define GS__TM_MS       0x1302u
 #define GS__TM_SLEEP    0x1304u
@@ -90,6 +98,30 @@ struct gs__fnt_open {           /* FNT_OPEN, 14 bytes */
     uint16_t flags;
 };
 
+/* SND_LOAD's and SND_FLOAD's block, 26 bytes: SND_FLOAD's names the file where SND_LOAD's names the bytes. */
+struct gs__snd_load {
+    uint16_t len, op, arglen;
+    const void *args;
+    union {
+        const void *data;       /* SND_LOAD */
+        struct {
+            uint16_t file, zero; /* SND_FLOAD */
+        } f;
+    } from;
+    uint32_t length;
+    uint8_t result[8];
+};
+
+struct gs__snd_info {           /* SND_INFO, 32 bytes */
+    uint16_t len, flags, owner;
+    uint8_t id, fwslot;
+    uint16_t fwver, fwbuild, memsize;
+    uint8_t features, features2;
+    uint32_t free, store;
+    uint8_t cls[8];
+};
+#define GS__SNF_CARD 0x0001u
+
 /* The hardware layer: the one table through which GS reaches the card. Today every entry is OODOS's call; it is the
  * part that could later be loaded, so a program gains a new card's paths without a rebuild. */
 struct gs__hw {
@@ -114,6 +146,13 @@ struct gs__hw {
     unsigned (*sprites)(unsigned first, unsigned count, const void *entries);
     unsigned (*font_open)(struct gs__fnt_open *b);
     unsigned (*font_close)(unsigned font);
+    /* G4's sound (gsn.c): OODOS's sound group. `load` is SND_LOAD's, or SND_FLOAD's with `file` set; `cmd` gives
+     * back A (SOP_STREAM_OPEN's handle) in *a. */
+    unsigned (*snd_open)(void);
+    unsigned (*snd_close)(void);
+    unsigned (*snd_load)(struct gs__snd_load *b, unsigned file, unsigned *obj);
+    unsigned (*snd_free)(unsigned obj);
+    unsigned (*snd_cmd)(unsigned op, const void *args, unsigned arglen, void *res, unsigned *reslen, unsigned *a);
 };
 extern const struct gs__hw *gs__hw;
 
@@ -143,6 +182,14 @@ void gs__display_reset(void);   /* gs_init's: the display's settings as they sta
 extern uint32_t gs__frames;
 void gs__pace_wait(void);
 void gs__time_reset(void);
+/* (G4) The input device for the sound card's events: gs__in_sound(1) asks for them (INK_SOUND), opening the device
+ * for them alone if the program hasn't opened it; 0 stops them, giving the device back if only they had it. 0, or
+ * the error that left them off. gs__in_pump reads every event waiting into GS (gsi_poll's reads): the sound card's
+ * go to gs__hooks.snd_event; the rest to the input area, if the program opened it (0, or IN_READ's error). gs__in_events: the device is
+ * open with the card's events on. */
+unsigned gs__in_sound(unsigned on);
+unsigned gs__in_pump(void);
+unsigned gs__in_events(void);
 
 /* The hooks: where a later module (G2's drawing) learns what G1 did under it, so it can drop what it kept. Each is 0
  * until that module sets it, and G1 calls only those set. Private, as all here: a program never sets one.
@@ -158,6 +205,12 @@ struct gs__hooks {
     void (*freed)(gss_surface *s);
     void (*shutdown)(void);
     void (*opened)(void);
+    /* (G4) snd_event(e) a sound card's event read (gsi.c's reads): `e` is OODOS's IEK_SOUND record. snd_lost() events
+     *              were lost (any event's IEF_LOST, or the input device opened afresh): what the card said since may
+     *              be gone. snd_shutdown() gs_shutdown's first step: the sound card given back. */
+    void (*snd_event)(const struct gsi_event *e);
+    void (*snd_lost)(void);
+    void (*snd_shutdown)(void);
 };
 extern struct gs__hooks gs__hooks;
 
