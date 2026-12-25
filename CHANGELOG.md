@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **G5b, runs** (oogs#15, part of G5, oogs#13), by OOCC's calling convention, on OODOS 2.14 and the OO-2's card as
+  they are ([docs/rendering.md](docs/rendering.md#runs-sprites-overlays-anything-see-through)):
+  - **for anything see-through drawn by columns:** `gsr_runs` draws a list of runs, each texels `t0` to `t1 - 1` of
+    a texture column scaled as the whole post of height `h` would be, every other pixel left as it was: sprites (a
+    run for each opaque span of a column, several a column), a weapon or cockpit over the view, any overlay;
+  - **placed per run:** each run carries its own signed top row, so an object standing on a road line, on a moving
+    horizon or anywhere on screen is drawn; `GSR_TOP_SET` centres it as the set's walls are;
+  - **`struct gsr_run`**, 16 bytes: a `gsr_col` (`x`, `w`, `h`, `tex`), then `t0`, `t1`, `top`; no `len`, as a
+    list's element; `gsr_run_ref`, the rule for runs in C;
+  - **through G5a's scalers:** entered at the run's first row's store, left at an `RTL` written over the row after
+    its last and put back, the stores moved to the run's rows by the bank register and X; still one scaler a height
+    a set, and nothing added to `gsr_cols`. A run's rows outside the scaler's (a tall run placed off the set's
+    centring) are drawn the plain way, a row at a time;
+  - **run tables:** made the first time a run of a height is drawn, in the set's blocks; `gsr_info` grows by
+    `tables` and `table_bytes`;
+  - **no transparent texel value:** see-through is done by runs, which cost once a span, not a test a pixel;
+  - **measured:** 320 runs of h 128 in 70.1 ms (2,240 cycles a run, some 1,000 more than a post); 20 sprites of 64
+    columns at h 128, two runs a column, 394 ms; the plain way some 70 cycles a pixel;
+  - **tests:** the host check makes every height's run table and runs a model of the run walk at many tops and texel
+    ranges against `gsr_run_ref` and the rule for runs stated apart; on the emulated OO-2, 13 run scenes in both
+    targets compared byte for byte with the host's (6 seeded), walls drawn after runs by the same scalers, and the
+    refusals.
+
 - **G5a, scaled columns in software** (oogs#14, part of G5, oogs#13), every call by OOCC's calling convention, OOCC
   1.11.0 or later, on OODOS 2.14 and the OO-2's card as they are ([docs/rendering.md](docs/rendering.md)):
   - **for any ray-cast, 2.5D or sprite-scaling game:** a post is side-by-side screen columns of one texture column,

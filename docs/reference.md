@@ -5,7 +5,8 @@ OOGS ("GS") is a static library a program links: `build/oogs.lib`, with the head
 surfaces (`gss_`), transfers (`gst_`), and input and timing (`gsi_`); [drawing.md](drawing.md) covers G2: draw lists
 (`gsl_`) and sprites, tiles and fonts (`gsp_`); [transfers.md](transfers.md) covers G3: transfers by DMA, loads from
 files, and how data moves on the OO-2, sound's loads and streams too; [sound.md](sound.md) covers G4: sound (`gsn_`);
-[rendering.md](rendering.md) covers G5: scaled columns (`gsr_`). The headers say the same of each call, beside its declaration; where the two differ, that is a fault to fix.
+[rendering.md](rendering.md) covers G5: scaled columns and runs (`gsr_`: walls, sprites, overlays). The headers say
+the same of each call, beside its declaration; where the two differ, that is a fault to fix.
 
 - [Building a program with GS](#building-a-program-with-gs)
 - [The rules every call keeps](#the-rules-every-call-keeps)

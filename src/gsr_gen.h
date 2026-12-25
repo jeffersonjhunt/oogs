@@ -49,4 +49,27 @@ unsigned gs__gsr_gen(uint8_t *out, unsigned pitch, unsigned vh, unsigned rule, u
                      unsigned h);
 unsigned gs__gsr_emit(uint8_t *out, const struct gs__gsr_gen *g);
 
+/* The post's top row in the view at the set's placement: (rule - h) / 2 - row0, toward zero (rule 0: vh). */
+int gs__gsr_top(unsigned vh, unsigned rule, unsigned row0, unsigned h);
+
+/* A run table: what the run walk (gsr_col.s, gs__gsr_rwalk) needs of the scaler for h to enter it part way and leave
+ * it at a patched RTL, made the first time a run of that height is drawn. Little-endian words:
+ *
+ *     R0    the scaler's first post row (the set's placement's first row in the view); R1 the row after its last
+ *     TOP   the post's top row in the view at the set's placement (gs__gsr_top)
+ *     OTEX  the offset of tex[], the texel of each of the post's rows 0 to h - 1, a byte each
+ *     OOFF  the offset of off[], each of the scaler's rows R0 to R1 - 1: the offset of its first byte in the scaler,
+ *           a word each, and at R1 the RTL's (the store of row r is the 3 bytes before off[r + 1 - R0])
+ *     RF    rf[0..texh]: texel t's first row, (t h) / texh (rf[texh] = h), a word each
+ */
+#define GS__RT_R0   0u
+#define GS__RT_R1   2u
+#define GS__RT_TOP  4u
+#define GS__RT_OTEX 6u
+#define GS__RT_OOFF 8u
+#define GS__RT_RF   10u
+unsigned gs__gsr_rbound(unsigned vh, unsigned rule, unsigned row0, unsigned texh, unsigned h);
+unsigned gs__gsr_rtab(uint8_t *out, unsigned pitch, unsigned vh, unsigned rule, unsigned row0, unsigned texh,
+                      unsigned h);
+
 #endif

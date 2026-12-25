@@ -58,33 +58,44 @@ void gs__gsr_start(struct gs__gsr_gen *g, unsigned pitch, unsigned vh, unsigned 
     g->pitch = (uint16_t)pitch;
 }
 
-unsigned gs__gsr_gen(uint8_t *out, unsigned pitch, unsigned vh, unsigned rule, unsigned row0, unsigned texh,
-                     unsigned h)
+static void put16(uint8_t *p, unsigned v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+}
+
+/* The scaler's bytes made at `out`, or only counted with out 0; with `offs`, each row's first byte's offset, and the
+ * RTL's after them (rows + 1 little-endian words). */
+static unsigned layout(uint8_t *out, uint8_t *offs, unsigned pitch, unsigned vh, unsigned rule, unsigned row0,
+                       unsigned texh, unsigned h)
 {
     struct gs__gsr_gen g;
     unsigned k, s, rem, row, last = 0, n = 0, have = 0;
 
+#define PUT(b) do { if (out) out[n] = (uint8_t)(b); ++n; } while (0)
     gs__gsr_start(&g, pitch, vh, rule, row0, texh, h);
     s = g.s;
     rem = g.rem;
     row = g.row;
     for (k = 0; k < g.rows; ++k, row += pitch) {
+        if (offs)
+            put16(offs + 2u * k, n);
         if (!have || s != last) {
             if (have && s == last + 1u) {
-                out[n++] = GS__OP_INY;
+                PUT(GS__OP_INY);
             } else {
-                out[n++] = GS__OP_LDY_IMM;
-                out[n++] = (uint8_t)s;
-                out[n++] = (uint8_t)(s >> 8);
+                PUT(GS__OP_LDY_IMM);
+                PUT(s);
+                PUT(s >> 8);
             }
-            out[n++] = GS__OP_LDA_DLY;
-            out[n++] = 0;               /* r0 */
+            PUT(GS__OP_LDA_DLY);
+            PUT(0);                     /* r0 */
             last = s;
             have = 1;
         }
-        out[n++] = GS__OP_STA_ABSX;
-        out[n++] = (uint8_t)row;
-        out[n++] = (uint8_t)(row >> 8);
+        PUT(GS__OP_STA_ABSX);
+        PUT(row);
+        PUT(row >> 8);
         s += g.q;
         rem += g.m;
         if (rem >= h) {
@@ -92,8 +103,92 @@ unsigned gs__gsr_gen(uint8_t *out, unsigned pitch, unsigned vh, unsigned rule, u
             ++s;
         }
     }
-    out[n++] = GS__OP_RTL;
+    if (offs)
+        put16(offs + 2u * k, n);
+    PUT(GS__OP_RTL);
+#undef PUT
     return n;
+}
+
+unsigned gs__gsr_gen(uint8_t *out, unsigned pitch, unsigned vh, unsigned rule, unsigned row0, unsigned texh,
+                     unsigned h)
+{
+    return layout(out, 0, pitch, vh, rule, row0, texh, h);
+}
+
+int gs__gsr_top(unsigned vh, unsigned rule, unsigned row0, unsigned h)
+{
+    return (int)top_of(vh, rule, row0, h);
+}
+
+unsigned gs__gsr_rbound(unsigned vh, unsigned rule, unsigned row0, unsigned texh, unsigned h)
+{
+    unsigned y0, y1, r0;
+
+    gs__gsr_rows(vh, rule, row0, h, &y0, &y1, &r0);
+    return GS__RT_RF + 2u * (texh + 1u) + h + 2u * (y1 - y0 + 1u);
+}
+
+unsigned gs__gsr_rtab(uint8_t *out, unsigned pitch, unsigned vh, unsigned rule, unsigned row0, unsigned texh,
+                      unsigned h)
+{
+    unsigned y0, y1, r0, rows, o_tex, o_off, t, r, s, rem, q, m;
+
+    gs__gsr_rows(vh, rule, row0, h, &y0, &y1, &r0);
+    rows = y1 - y0;
+    o_tex = GS__RT_RF + 2u * (texh + 1u);
+    o_off = o_tex + h;
+    put16(out + GS__RT_R0, r0);
+    put16(out + GS__RT_R1, r0 + rows);
+    put16(out + GS__RT_TOP, (unsigned)gs__gsr_top(vh, rule, row0, h));
+    put16(out + GS__RT_OTEX, o_tex);
+    put16(out + GS__RT_OOFF, o_off);
+    /* rf[t]: texel t's first row, (t h) / texh, stepped: h / texh and h % texh a texel */
+    q = h / texh;
+    m = h % texh;
+    for (t = 0, s = 0, rem = 0; t <= texh; ++t) {
+        put16(out + GS__RT_RF + 2u * t, s);
+        s += q;
+        rem += m;
+        if (rem >= texh) {
+            rem -= texh;
+            ++s;
+        }
+    }
+    /* each row's texel, (texh r + texh - 1) / h, stepped as the scalers are */
+    q = texh / h;
+    m = texh % h;
+    s = (texh - 1u) / h;
+    rem = (texh - 1u) % h;
+    for (r = 0; r < h; ++r) {
+        out[o_tex + r] = (uint8_t)s;
+        s += q;
+        rem += m;
+        if (rem >= h) {
+            rem -= h;
+            ++s;
+        }
+    }
+    /* the rows' code offsets, as the scaler lays them out */
+    layout(0, out + o_off, pitch, vh, rule, row0, texh, h);
+    return o_off + 2u * (rows + 1u);
+}
+
+void gsr_run_ref(uint8_t *dest, unsigned pitch, const uint8_t *tex, unsigned texh, unsigned h, unsigned vh, int top,
+                 unsigned t0, unsigned t1)
+{
+    long y, r, a, b;
+
+    if (!h || !texh || t0 >= t1 || t1 > texh)
+        return;
+    a = (long)((unsigned long)t0 * h / texh);       /* texel t0's first row; t1's is the run's end */
+    b = (long)((unsigned long)t1 * h / texh);
+    for (r = a; r < b; ++r) {
+        y = (long)top + r;
+        if (y < 0 || y >= (long)vh)
+            continue;
+        dest[(unsigned long)y * pitch] = tex[(unsigned)(((unsigned long)texh * (unsigned long)r + texh - 1u) / h)];
+    }
 }
 
 void gsr_col_ref(uint8_t *dest, unsigned pitch, const uint8_t *tex, unsigned texh, unsigned h, unsigned vh,

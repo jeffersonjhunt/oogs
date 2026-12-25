@@ -69,12 +69,14 @@ add_custom_command(
     COMMENT "GSNBIG.SMP and GSNSTRM.RAW, GSN's sample of 144 KB and its stream's file"
     VERBATIM)
 
-# GSR.816, G5a's scaled columns' test program (progs/gsr.c, with progs/gsr_scene.h), linked the same way.
+# GSR.816, G5a's and G5b's test program for columns and runs (progs/gsr.c, with progs/gsr_scene.h and gsr_rscene.h),
+# linked the same way.
 add_custom_command(
     OUTPUT "${GS_BUILD}/GSR.816"
     COMMAND sh -c "\"$0\" -t oodos -O -I \"$1\" -o \"$2\" -m \"$2.map\" \"$3\" \"$4\" 2> \"$2.warn\" || { cat \"$2.warn\"; exit 1; }; if [ -s \"$2.warn\" ]; then cat \"$2.warn\"; exit 1; fi"
             "${OOGS_OOCC}/bin/cl65" "${OOGS_SRC}/include" "${GS_BUILD}/GSR.816" "${GS_TEST}/progs/gsr.c" "${GS_LIB}"
-    DEPENDS "${GS_TEST}/progs/gsr.c" "${GS_TEST}/progs/gsr_scene.h" "${GS_LIB}" ${GS_HEADERS}
+    DEPENDS "${GS_TEST}/progs/gsr.c" "${GS_TEST}/progs/gsr_scene.h" "${GS_TEST}/progs/gsr_rscene.h" "${GS_LIB}"
+            ${GS_HEADERS}
     COMMENT "GSR.816, OOGS's scaled columns' test program, with oogs.lib"
     VERBATIM)
 

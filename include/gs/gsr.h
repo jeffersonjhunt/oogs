@@ -6,6 +6,12 @@
  * A program gives GS a whole list of posts at once (gsr_cols), each one or more side-by-side screen columns of the same
  * texture column and height, and GS draws them all in one call.
  *
+ * A **run** (gsr_runs) is part of a post: texels t0 to t1 - 1 of its texture column, scaled as the whole post of
+ * height h would be, every other pixel left as it was, and placed by its own top row or the set's centring. Runs are
+ * how anything with see-through parts is drawn by columns: a sprite (each of its columns the runs of its opaque
+ * texels), a weapon or a cockpit over the view, an object standing on a road line or on a moving horizon. Several
+ * runs may share a screen column.
+ *
  *     struct gsr_view v = { sizeof v };
  *     v.surf = gsd_back(); v.width = 320; v.height = 160; v.hmax = 512; v.texh = 64;
  *     gsr_open(&v, &set);                          (when the view's size changes: nothing built yet)
@@ -92,8 +98,10 @@ struct gsr_info {
     uint32_t code;          /* their bytes of code */
     uint32_t memory;        /* the bytes the set holds from OODOS: its table and its blocks of code */
     uint16_t blocks;        /* those blocks (MEM_ALLOC's), the table among them */
-    uint16_t posts;         /* the posts the last gsr_cols on the set drew (walked, those wholly clipped among them):
-                             * n after a success; after an error, the posts before the one refused */
+    uint16_t posts;         /* the posts the last gsr_cols or gsr_runs on the set drew (walked, those wholly clipped
+                             * among them): n after a success; after an error, the posts before the one refused */
+    uint16_t tables;        /* the run tables made (gsr_runs): one for each even height a run was drawn at */
+    uint32_t table_bytes;   /* their bytes, and the set's table of them (in memory, with the code's blocks) */
 };
 unsigned gsr_info(const gsr_set *s, struct gsr_info *i);
 
@@ -139,6 +147,40 @@ unsigned gsr_cols(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigne
 #define GSR_SOFT  1u    /* software always */
 #define GSR_CARD  2u    /* the card always: a frame in memory is then GS_E_UNSUPP */
 unsigned gsr_path(unsigned path);
+
+/* ---- runs ------------------------------------------------------------------------------------------------------- */
+
+/* A run: gsr_col's post (its first 10 bytes are one: x, w, h, tex), of which only texels t0 to t1 - 1 are drawn, at
+ * the rows the whole post of height h would give them, with the post's top row (its texel 0's first row) at the
+ * view's row `top`, or at the set's centring when top is GSR_TOP_SET. 16 bytes. A list's element, as gsr_col is: no
+ * len (the call's n says the list's length; a later kind of run is a later call).
+ *
+ * Its rows are texel t0's first, (t0 * h) / texh, to texel t1's first less one (t1 texh: the post's last row), so
+ * runs t0..t1 and t1..t2 of one post meet with no gap and no overlap; only the view's rows are written. */
+struct gsr_run {
+    int16_t x;
+    uint16_t w;             /* side-by-side screen columns, as gsr_col's; 0: nothing drawn */
+    uint16_t h;             /* the whole post's height: odd drawn as the even below, 0 as 2, over hmax as hmax */
+    uint32_t tex;           /* the texture column's offset, as gsr_col's (in the texture, the column in one bank) */
+    uint16_t t0, t1;        /* the texels drawn: t0 to t1 - 1; t0 at most t1, t1 at most the set's texh (t0 = t1:
+                             * nothing) */
+    int16_t top;            /* the view's row of the post's top, any (above the view, below it); or GSR_TOP_SET */
+};
+#define GSR_TOP_SET ((int16_t)(-32767 - 1))  /* the post's top where the set's centring puts it, as gsr_cols does */
+
+/* Draw runs r[0] to r[n - 1] of texture `t` into set `s`'s view, in order (a later run over an earlier), by the same
+ * scalers gsr_cols uses: one for each even height, entered at the run's first row and left at its last. The first run
+ * of a height also makes that height's run table (gsr_info's tables: the scaler's row offsets and texels, some 3 bytes
+ * a row). A run whose rows lie outside the scaler's own (a post taller than the set's view, placed off the set's
+ * centring) is drawn by a plain loop, slower, the same pixels. Errors: as gsr_cols's, and GS_E_BADARG for t0 over
+ * t1 or t1 over texh (the runs before it drawn, none after). */
+unsigned gsr_runs(gsr_set *s, const gsr_tex *t, const struct gsr_run *r, unsigned n);
+
+/* The reference for a run: texels t0 to t1 - 1 of the column at `tex` (texh texels), a post of height h (any, 1 or
+ * more) with its top at the view's row `top`, into the view whose row 0 of this column is at `dest`, `vh` rows tall,
+ * rows `pitch` bytes apart. Plain C, slow, as gsr_col_ref; it doesn't take h to an even height. */
+void gsr_run_ref(uint8_t *dest, unsigned pitch, const uint8_t *tex, unsigned texh, unsigned h, unsigned vh, int top,
+                 unsigned t0, unsigned t1);
 
 /* The reference: one column of height h (any, 1 or more; 0 draws nothing), by the pixel rule above, into the view
  * whose row 0 of this column is at `dest`, rows `pitch` bytes apart, `vh` rows tall, placed by `rule` (0: vh) and

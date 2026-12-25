@@ -29,7 +29,7 @@
 #include <gs.h>
 #include <oodos.h>
 
-#include "gsr_scene.h"
+#include "gsr_rscene.h"
 #include "../../../src/gsr_gen.h"  /* (GS's own, private: the maker's two forms, compared by "GSR gen") */
 
 #define OS_EXIT_   0x0001u
@@ -196,6 +196,7 @@ static void fill_texture(uint32_t tex, unsigned texh, uint32_t bytes)
 }
 
 static struct gsr_col posts[SC_MAXPOSTS];
+static struct gsr_run runl[RS_MAXRUNS];
 
 static void view_of(struct gsr_view *v, const struct sc_view *sv, gss_surface *surf, uint32_t ram)
 {
@@ -320,6 +321,54 @@ static void scenes(uint32_t seed)
     closed();
 }
 
+/* ---- the run scenes --------------------------------------------------------------------------------------------- */
+
+static void runscenes(uint32_t seed)
+{
+    struct gsr_view v;
+    struct gsr_info in;
+    gss_surface *surf;
+    gsr_set *set;
+    gsr_tex *tex;
+    uint32_t ram, texm, bigm, tm;
+    unsigned k, n, e;
+
+    start();
+    surf = gsd_back();
+    ram = mem_or_stop(256, MAF_BANK);
+    texm = mem_or_stop(SC_TEXBYTES / 256u, 0);
+    bigm = mem_or_stop((unsigned)(SC_BIGBYTES / 256u), MAF_BANK | MAF_CROSS);
+    sayn("ram", ram);
+    sayn("big", bigm);
+    sayn("surface", surf->handle);
+    sayn("surface bytes", surf->bytes);
+    for (k = 0; k < RS_COUNT; ++k) {
+        const struct sc_view *sv = &rs_views[k];
+
+        clear_target(sv, surf, ram);
+        tm = sv->big ? bigm : texm;
+        fill_texture(tm, sv->texh, sc_texbytes(sv));
+        check("tex", gsr_tex_open((void *)tm, sc_texbytes(sv), &tex));
+        view_of(&v, sv, surf, ram);
+        check("open", gsr_open(&v, &set));
+        n = rs_runs((uint16_t)k, seed, runl);
+        e = gsr_runs(set, tex, runl, n);
+        saykn("runs drawn", k, e);
+        in.len = sizeof in;
+        check("info", gsr_info(set, &in));
+        saykn("runs posts", k, in.posts);
+        saykn("runs tables", k, in.tables);
+        if (k == 0)                 /* walls after, by the same scalers: every patched RTL put back */
+            saykn("walls", k, gsr_cols(set, tex, posts, rs_walls(posts, sv->texh,
+                                                                   (uint16_t)(sc_texbytes(sv) / sv->texh))));
+        sayn("run scene", k);
+        wait_key();
+        check("close", gsr_close(set));
+        check("tex close", gsr_tex_close(tex));
+    }
+    closed();
+}
+
 /* ---- the maker's two forms -------------------------------------------------------------------------------------- */
 
 #define GEN_SHAPES 8u
@@ -363,6 +412,27 @@ static void one_post(struct gsr_col *p, int x, unsigned w, unsigned h, uint32_t 
     p->w = (uint16_t)w;
     p->h = (uint16_t)h;
     p->tex = tex;
+}
+
+static void one_run(struct gsr_run *r, int x, unsigned w, unsigned h, uint32_t tex, unsigned t0, unsigned t1,
+                    int top)
+{
+    r->x = (int16_t)x;
+    r->w = (uint16_t)w;
+    r->h = (uint16_t)h;
+    r->tex = tex;
+    r->t0 = (uint16_t)t0;
+    r->t1 = (uint16_t)t1;
+    r->top = (int16_t)top;
+}
+
+static unsigned col_pixels(uint32_t ram, unsigned x)    /* the pixels drawn in a column of the frame in memory */
+{
+    unsigned y, n = 0;
+
+    for (y = 0; y < 200u; ++y)
+        n += BYTE(ram + (uint32_t)y * 320u + x) != 0;
+    return n;
 }
 
 static void errors(void)
@@ -554,6 +624,36 @@ static void errors(void)
     sayn("wrong set", gsr_cols((gsr_set *)tex, tex, posts, 1));
     sayn("wrong tex", gsr_cols(set, (gsr_tex *)set, posts, 1));
 
+    /* gsr_runs's, on the same set: no runs; t1 past texh and t0 past t1 (the runs before drawn, none after); t0 = t1
+     * nothing; a texture column past the texture; not a set; a run placed by its own top, its rows exactly */
+    sayn("runs n 0", gsr_runs(set, tex, 0, 0));
+    sayn("runs none", gsr_runs(set, tex, 0, 3));
+    one_run(&runl[0], 40, 1, 100, 0, 0, 64, GSR_TOP_SET);
+    one_run(&runl[1], 41, 1, 100, 64, 0, 65, GSR_TOP_SET);
+    one_run(&runl[2], 42, 1, 100, 64, 0, 64, GSR_TOP_SET);
+    sayn("runs t1 over", gsr_runs(set, tex, runl, 3));
+    in.len = sizeof in;
+    check("info", gsr_info(set, &in));
+    sayn("runs t1 posts", in.posts);
+    sayn("runs before drawn", col_pixels(ram, 40));
+    sayn("runs after drawn", col_pixels(ram, 42));
+    one_run(&runl[0], 43, 1, 100, 0, 10, 5, 0);
+    sayn("runs t0 over t1", gsr_runs(set, tex, runl, 1));
+    one_run(&runl[0], 44, 1, 100, 0, 20, 20, 0);
+    sayn("runs t0 t1 equal", gsr_runs(set, tex, runl, 1));
+    sayn("runs equal drawn", col_pixels(ram, 44));
+    one_run(&runl[0], 45, 1, 100, SC_TEXBYTES - 63u, 0, 64, 0);
+    sayn("runs tex past", gsr_runs(set, tex, runl, 1));
+    sayn("runs wrong set", gsr_runs((gsr_set *)tex, tex, runl, 1));
+    one_run(&runl[0], 46, 1, 100, 64, 16, 32, 10);   /* rows (16 * 100) / 64 = 25 to 49, at 35 to 59 */
+    sayn("runs placed", gsr_runs(set, tex, runl, 1));
+    sayn("runs placed first", BYTE(ram + 35ul * 320u + 46u) == sc_texel(16, 1));
+    sayn("runs placed last", BYTE(ram + 59ul * 320u + 46u) == sc_texel(31, 1));
+    sayn("runs placed pixels", col_pixels(ram, 46));
+    check("info", gsr_info(set, &in));
+    sayn("runs tables", in.tables);
+    sayn("runs table bytes", in.table_bytes > 0);
+
     /* the path: GSR_CARD has no card yet; a value past it */
     sayn("path card", gsr_path(GSR_CARD));
     sayn("path 3", gsr_path(3));
@@ -580,6 +680,25 @@ static void errors(void)
     sayn("held", mem_free_pages() < before);
     check("close", gsr_close(set));
     sayn("given back", mem_free_pages() == before);
+
+    /* a set's run tables given back by gsr_close; and memory run out while a run's scaler or table is made */
+    before = mem_free_pages();
+    check("open", gsr_open(&good, &set));
+    for (i = 0; i < 40; ++i)
+        one_run(&runl[i], (int)i, 1, 2u + 12u * i, 0, 0, 64, GSR_TOP_SET);
+    check("draw", gsr_runs(set, tex, runl, 40));
+    check("info", gsr_info(set, &in));
+    sayn("runs tables made", in.tables);
+    check("close", gsr_close(set));
+    sayn("runs given back", mem_free_pages() == before);
+    check("open", gsr_open(&good, &set));
+    one_run(&runl[0], 3, 1, 100, 0, 0, 64, GSR_TOP_SET);
+    check("draw", gsr_cols(set, tex, posts, 1));    /* (the scaler made: the run table alone is then to make) */
+    e = hog();
+    sayn("runs nomem", gsr_runs(set, tex, runl, 1));
+    unhog(e);
+    sayn("runs after nomem", gsr_runs(set, tex, runl, 1));
+    check("close", gsr_close(set));
 
     /* 8 sets at most */
     for (i = 0, e = 0; i < 9 && !e; ++i)
@@ -664,6 +783,21 @@ static void timed(const char *what, gsr_set *set, gsr_tex *tex, unsigned n, unsi
     for (k = 0; k < REPS; ++k)
         check("draw", gsr_cols(set, tex, posts, n));
     say_time(what, REPS, n * w, gsi_ms() - t);
+}
+
+/* 320 runs from x 0, one column each, height h, texels t0 to t1, top `top`: timed as timed() times posts. */
+static void rtimed(const char *what, gsr_set *set, gsr_tex *tex, unsigned h, unsigned t0, unsigned t1, int top)
+{
+    uint32_t t;
+    unsigned i, k;
+
+    for (i = 0; i < 320u; ++i)
+        one_run(&runl[i], (int)i, 1, h, (uint32_t)(i % 256u) * 64u, t0, t1, top);
+    check("warm", gsr_runs(set, tex, runl, 320));
+    t = gsi_ms();
+    for (k = 0; k < REPS; ++k)
+        check("draw", gsr_runs(set, tex, runl, 320));
+    say_time(what, REPS, 320, gsi_ms() - t);
 }
 
 static void say_make(const char *what, gsr_set *set, uint32_t ms)
@@ -766,6 +900,37 @@ static void bench(void)
     check("close", gsr_close(rset));
 
     /* the scalers made, every even height to hmax, at the largest view (320 x 200) and others */
+    /* runs: 320 a frame at a few heights and lengths, at the set's centring, placed, and the plain way; and 20
+     * sprites of 64 columns at mid distance, two runs a column, one call each */
+    v.surf = surf;
+    v.mem = 0;
+    v.pitch = 0;
+    check("open", gsr_open(&v, &aset));
+    check("lock", gss_lock(surf, 0));
+    rtimed("runs h24 t0-64", aset, tex, 24, 0, 64, GSR_TOP_SET);
+    rtimed("runs h64 t0-64", aset, tex, 64, 0, 64, GSR_TOP_SET);
+    rtimed("runs h128 t0-64", aset, tex, 128, 0, 64, GSR_TOP_SET);
+    rtimed("runs h128 t16-48", aset, tex, 128, 16, 48, GSR_TOP_SET);
+    rtimed("runs h128 t28-36", aset, tex, 128, 28, 36, GSR_TOP_SET);
+    rtimed("runs h200 t0-64", aset, tex, 200, 0, 64, GSR_TOP_SET);
+    rtimed("runs h128 placed", aset, tex, 128, 0, 64, 20);
+    rtimed("runs h400 plain", aset, tex, 400, 0, 64, -150);
+    for (i = 0; i < 64u; ++i) {
+        one_run(&runl[2u * i], (int)(100u + i), 1, 128, (uint32_t)i * 64u, 0, 24, GSR_TOP_SET);
+        one_run(&runl[2u * i + 1u], (int)(100u + i), 1, 128, (uint32_t)i * 64u, 36, 64, GSR_TOP_SET);
+    }
+    check("warm", gsr_runs(aset, tex, runl, 128));
+    t = gsi_ms();
+    for (k = 0; k < REPS; ++k)
+        for (i = 0; i < 20u; ++i)
+            check("draw", gsr_runs(aset, tex, runl, 128));
+    say_time("sprites 20 x 64 h128", REPS, 20u * 64u, gsi_ms() - t);
+    check("unlock", gss_unlock(surf));
+    check("close", gsr_close(aset));
+    v.surf = 0;
+    v.mem = (void *)ram;
+    v.pitch = 320;
+
     make_all("v200 t64", &v, tex);
     v.texh = 128;
     make_all("v200 t128", &v, tex);
@@ -783,6 +948,8 @@ int main(int argc, char **argv)
 
     if (same(w, "scenes"))
         scenes(argc > 2 ? number(argv[2]) : 1u);
+    else if (same(w, "runs"))
+        runscenes(argc > 2 ? number(argv[2]) : 1u);
     else if (same(w, "gen"))
         gen();
     else if (same(w, "errors"))

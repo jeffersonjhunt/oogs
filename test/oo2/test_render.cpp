@@ -30,7 +30,7 @@
 extern "C" {
 #include "gs.h"
 }
-#include "gsr_scene.h"
+#include "gsr_rscene.h"
 #include "os.h"
 
 using namespace oodos_rig;
@@ -182,7 +182,116 @@ namespace
             std::printf("  scene %u: %lu pixels drawn, the twin %lu, the heights %lu\n", k, drawn, want_drawn, e.drawn);
         return wrong == 0 && drawn == e.drawn && want_drawn == e.drawn && e.drawn > 0 && colours.size() >= 16;
     }
+
+    /// The set's centring for an even h, stated here: (rule - h) / 2 - row0, rule 0 the view's height.
+    long centred(const sc_view &v, long h)
+    {
+        return ((v.rule ? long(v.rule) : long(v.height)) - h) / 2 - long(v.row0);
+    }
+
+    /// Run scene k drawn on the host by gsr_run_ref (and scene 0's walls after by gsr_col_ref), and the pixels the
+    /// runs and walls cover, counted apart from the references: each run's rows (t0 h) / texh to (t1 h) / texh, at
+    /// top + row, in the view and its columns.
+    Expect rtwin(unsigned k, uint32_t s, uint32_t surface_bytes)
+    {
+        const sc_view &v = rs_views[k];
+        const unsigned pitch = v.ram ? v.pitch : 320;
+        const unsigned base = (v.ram && v.skip ? SC_RAMSKIP : 0) + v.y0 * pitch + v.x0;
+        const std::vector<uint8_t> tex = texture(v.texh, sc_texbytes(&v));
+        std::vector<gsr_run> runs(RS_MAXRUNS);
+        const unsigned n = rs_runs(static_cast<uint16_t>(k), s, runs.data());
+        std::vector<uint8_t> covered(size_t(v.width) * v.height, 0);
+        Expect e;
+        e.frame.assign(v.ram ? 65536 : surface_bytes, 0);
+        auto even = [&](unsigned h) {
+            h &= ~1u;
+            return h == 0 ? 2u : h > v.hmax ? unsigned(v.hmax) : h;
+        };
+        for (unsigned i = 0; i < n; ++i)
+        {
+            const gsr_run &r = runs[i];
+            const unsigned h = even(r.h);
+            const long top = r.top == GSR_TOP_SET ? centred(v, h) : long(r.top);
+            const long from = std::max<long>(r.x, 0), to = std::min<long>(long(r.x) + r.w, v.width);
+            if (from < to && r.t0 < r.t1)
+                e.heights.insert(h);
+            for (long x = from; x < to; ++x)
+            {
+                gsr_run_ref(&e.frame[base + x], pitch, &tex[r.tex], v.texh, h, v.height, int(top), r.t0, r.t1);
+                for (long row = long(r.t0) * h / v.texh; row < long(r.t1) * h / v.texh; ++row)
+                    if (top + row >= 0 && top + row < long(v.height))
+                        covered[size_t(top + row) * v.width + x] = 1;
+            }
+        }
+        if (k == 0)
+        {
+            std::vector<gsr_col> walls(320);
+            rs_walls(walls.data(), v.texh, static_cast<uint16_t>(sc_texbytes(&v) / v.texh));
+            const long top = centred(v, RS_WALLH);
+            for (const gsr_col &c : walls)
+            {
+                gsr_col_ref(&e.frame[base + c.x], pitch, &tex[c.tex], v.texh, c.h, v.height, v.rule, v.row0);
+                for (long row = std::max(top, 0L); row < std::min(top + long(RS_WALLH), long(v.height)); ++row)
+                    covered[size_t(row) * v.width + c.x] = 1;
+            }
+        }
+        for (uint8_t c : covered)
+            e.drawn += c;
+        e.posts = n;
+        return e;
+    }
 } // namespace
+
+// Every run scene drawn by gsr_runs, in the surface (its first bank and its second) or in a frame in memory, the same
+// byte for byte as gsr_run_ref draws it on the host, every pixel outside the runs left at the background, and the
+// pixels drawn as many as the runs cover: sprites at the set's centring, several runs a column, objects standing on a
+// road line (some taller than the view, the plain way), a weapon over a view, a texture's columns either side of its
+// bank line, a placed set, the edges (off both sides, above and below the view, t0 = t1, heights 0, 1 and past hmax),
+// and seeded scenes; a run table made for each height drawn; and walls drawn after the runs by the same scalers whole.
+TEST(runs_drawn_by_gsr_runs_are_the_references_in_a_surface_and_in_memory)
+{
+    const uint32_t s = seed();
+    std::printf("  GSR_SEED %u\n", static_cast<unsigned>(s));
+    Gs m;
+    command(m, "GSR runs " + std::to_string(s));
+    long ram = 0, surface = 0, bytes = 0;
+    for (unsigned k = 0; k < RS_COUNT; ++k)
+    {
+        REQUIRE(m.until("gsr: run scene " + std::to_string(k) + "\r\n", 120000));
+        REQUIRE(settle(m));
+        if (k == 0)
+        {
+            ram = m.value("ram");
+            surface = m.value("surface");
+            bytes = m.value("surface bytes");
+            REQUIRE(ram > 0);
+            REQUIRE(surface > 0);
+            REQUIRE(bytes > 65536);
+            CHECK(m.value("big") % 65536 == 0);
+        }
+        const std::string ks = std::to_string(k);
+        CHECK(m.value("runs drawn " + ks) == 0);
+        const Expect e = rtwin(k, s, static_cast<uint32_t>(bytes));
+        CHECK(m.value("runs posts " + ks) == long(e.posts));
+        CHECK(m.value("runs tables " + ks) == long(e.heights.size()));
+        if (k == 0)
+            CHECK(m.value("walls " + ks) == 0);
+        std::vector<uint8_t> got;
+        if (rs_views[k].ram)
+        {
+            got.resize(65536);
+            for (uint32_t i = 0; i < got.size(); ++i)
+                got[i] = m.rig.peek_physical(static_cast<uint32_t>(ram) + i);
+        }
+        else
+        {
+            got = m.card().handle_read(static_cast<uint16_t>(surface), 0, static_cast<uint32_t>(bytes));
+        }
+        CHECK(frame_is(got, e, 100 + k));
+        REQUIRE(m.rig.type_usb("X"));
+    }
+    m.closed();
+}
 
 // Every scene drawn by gsr_cols, in the surface through the aperture (in its first bank or its second) or in a frame
 // in memory, the same byte for byte as gsr_col_ref draws it on the host (the bytes outside the view and between the
@@ -299,6 +408,28 @@ TEST(gsr_refuses_what_it_cant_draw_and_gives_its_memory_back)
     CHECK(m.value("past posts") == 1);             // gsr_info's posts: the one before
     CHECK(m.value("good posts") == 1);
     CHECK(m.value("info short") == 1);             // a record without posts filled to its len
+    // gsr_runs's refusals and edges
+    CHECK(m.value("runs n 0") == 0);
+    CHECK(m.value("runs none") == GSE_BADARG);
+    CHECK(m.value("runs t1 over") == GSE_BADARG);
+    CHECK(m.value("runs t1 posts") == 1);          // the run before the bad one
+    CHECK(m.value("runs before drawn") == 100);    // drawn whole
+    CHECK(m.value("runs after drawn") == 0);       // and none after
+    CHECK(m.value("runs t0 over t1") == GSE_BADARG);
+    CHECK(m.value("runs t0 t1 equal") == 0);
+    CHECK(m.value("runs equal drawn") == 0);
+    CHECK(m.value("runs tex past") == GSE_BADARG);
+    CHECK(m.value("runs wrong set") == GSE_BADARG);
+    CHECK(m.value("runs placed") == 0);
+    CHECK(m.value("runs placed first") == 1);      // texel 16 at row 10 + 25
+    CHECK(m.value("runs placed last") == 1);       // texel 31 at row 10 + 49
+    CHECK(m.value("runs placed pixels") == 25);
+    CHECK(m.value("runs tables") == 1);            // one height drawn as runs
+    CHECK(m.value("runs table bytes") == 1);
+    CHECK(m.value("runs tables made") == 40);
+    CHECK(m.value("runs given back") == 1);
+    CHECK(m.value("runs nomem") == GSE_NOMEM);
+    CHECK(m.value("runs after nomem") == 0);
     CHECK(m.value("tex last") == 0);               // the texture's last column is in it
     CHECK(m.value("last drawn") == 1);
     CHECK(m.value("path card") == GSE_UNSUPP);
