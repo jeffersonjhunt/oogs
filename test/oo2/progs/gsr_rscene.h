@@ -150,33 +150,33 @@ static uint16_t rs_runs(uint16_t k, uint32_t seed, struct gsr_run *p)
         return n;
     }
     if (k == 9) {               /* clipped to rows: behind a low wall (y1), over a sill (y0), both, inside one texel */
-        for (i = 0; i < 12u; ++i) {                     /* sprites behind a wall whose top is row 120 + i */
-            h = (uint16_t)(60u + i * 20u);
+        for (i = 0; i < 8u; ++i) {                      /* sprites behind a wall whose top is row 120 + i */
+            h = (uint16_t)(60u + i * 30u);
             w = n;
-            rs_sprite(p, &n, (int32_t)i * 9, 8, 1, h, i & 1u ? GSR_TOP_SET : 130 - (int32_t)h, i * 7u, ncols,
+            rs_sprite(p, &n, (int32_t)i * 13, 4, 1, h, i & 1u ? GSR_TOP_SET : 130 - (int32_t)h, i * 7u, ncols,
                       v->texh, &st);
             for (; w < n; ++w)
                 p[w].y1 = (int16_t)(120u + i);
         }
-        for (i = 0; i < 12u; ++i) {                     /* seen over a sill whose last row is 59 + i */
-            h = (uint16_t)(80u + i * 24u);
+        for (i = 0; i < 8u; ++i) {                      /* seen over a sill whose last row is 59 + i */
+            h = (uint16_t)(80u + i * 36u);
             w = n;
-            rs_sprite(p, &n, 110 + (int32_t)i * 9, 8, 1, h, i & 1u ? GSR_TOP_SET : 40 - (int32_t)i * 9, i * 11u,
+            rs_sprite(p, &n, 110 + (int32_t)i * 13, 4, 1, h, i & 1u ? GSR_TOP_SET : 40 - (int32_t)i * 9, i * 11u,
                       ncols, v->texh, &st);
             for (; w < n; ++w)
                 p[w].y0 = (int16_t)(60u + i);
         }
-        for (i = 0; i < 12u; ++i) {                     /* through a window, rows 70 + i to 150 - i, tall ones split */
-            h = (uint16_t)(150u + i * 30u);
+        for (i = 0; i < 8u; ++i) {                      /* through a window, rows 70 + i to 150 - i, tall ones split */
+            h = (uint16_t)(150u + i * 45u);
             w = n;
-            rs_sprite(p, &n, 220 + (int32_t)i * 8, 7, 1, h, i & 1u ? GSR_TOP_SET : rs_centred(v, h) + 30 - (int32_t)i * 6,
+            rs_sprite(p, &n, 220 + (int32_t)i * 8, 4, 1, h, i & 1u ? GSR_TOP_SET : rs_centred(v, h) + 30 - (int32_t)i * 6,
                       i * 5u, ncols, v->texh, &st);
             for (; w < n; ++w) {
                 p[w].y0 = (int16_t)(70u + i);
                 p[w].y1 = (int16_t)(150u - i);
             }
         }
-        for (i = 0; i < 48u; ++i) {                     /* a few rows inside one texel's (h 400: 6 or 7 rows each) */
+        for (i = 0; i < 48u && n + 6u <= RS_MAXRUNS; ++i) {   /* a few rows inside one texel's (h 400: 6 or 7 each) */
             top = i & 1u ? GSR_TOP_SET : -60 - (int32_t)i;
             rs_run(&p[n], 240 + (int32_t)i, 1, 400, 60u + i, v->texh, 0, v->texh, top);
             h = (uint16_t)((top == GSR_TOP_SET ? rs_centred(v, 400) : top) + (int32_t)((20u + i) * 400u / 64u));
@@ -184,6 +184,8 @@ static uint16_t rs_runs(uint16_t k, uint32_t seed, struct gsr_run *p)
             p[n].y1 = (int16_t)(p[n].y0 + 1 + (int16_t)(i / 3u % 3u));
             ++n;
         }
+        if (n + 5u > RS_MAXRUNS)                        /* (room for the five after: 341 at most, of 400) */
+            return n;
         rs_run(&p[n], 300, 2, 120, 3, v->texh, 0, 64, 20);  /* y1 at y0, below it, both past the view, y0 under 0 */
         p[n].y0 = 50;
         p[n++].y1 = 50;
