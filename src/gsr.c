@@ -7,6 +7,10 @@
  * blocks of code, the first 4 KB and each after twice the last, to 32 KB, linked by their first 4 bytes. A scaler is
  * placed whole in one block, so each lies within one bank, as the 65816's code must.
  *
+ * gsr_runs adds, the first time it is called on a set, a second table (an entry of 4 bytes for each even height: its
+ * run table's address, bank 0 not made) with the view's row offsets after it (y * pitch, y 0 to the view's height),
+ * and, the first time a run of a height is drawn, that height's run table (gsr_gen.h's), in the blocks with the code.
+ *
  * Copyright (c) 2026 Jefferson J. Hunt. MIT licence (LICENSE).
  */
 #include "gs_int.h"
@@ -37,7 +41,10 @@ struct gsr_set {
     uint32_t first;             /* the newest block: the list's head, each block's first 4 bytes the one before */
     uint16_t heights, blocks;
     uint32_t code, memory;
-    uint16_t posts;             /* drawn by the last gsr_cols */
+    uint16_t posts;             /* drawn by the last gsr_cols or gsr_runs */
+    uint32_t rtbl;              /* gsr_runs's table of run tables, the view's row offsets after it; 0 none yet */
+    uint16_t tables;
+    uint32_t table_bytes;
 };
 
 struct gsr_tex {
@@ -60,9 +67,18 @@ struct gs__gsr_job {
     gsr_set *set;               /* 26: for gs__gsr_make */
     uint16_t done;              /* 30: out: the posts walked: n, or those before the one refused */
     uint16_t banklim;           /* 32: the largest address in a bank a column may start at: $10000 - texh */
+    /* gsr_runs's, after: */
+    uint32_t rtbl;              /* 34: the table of run tables, less 4 (an entry's offset is 2h) */
+    uint32_t vrow;              /* 38: the view's row offsets: y * pitch, a word each, y 0 to vh */
+    uint16_t vh;                /* 42: the view's height */
+    uint16_t texh;              /* 44 */
+    uint16_t pitch;             /* 46 */
+    uint16_t pdbr;              /* 48: (the walk's) the program's data bank */
 };
 unsigned gs__gsr_walk(struct gs__gsr_job *j);
+unsigned gs__gsr_rwalk(struct gs__gsr_job *j);
 unsigned gs__gsr_make(gsr_set *s, unsigned h);
+unsigned gs__gsr_rmake(gsr_set *s, unsigned h);
 
 static gsr_set sets[NSETS];
 static gsr_tex texs[NTEX];
@@ -93,8 +109,10 @@ static void release(gsr_set *s)
     }
     if (s->tbl)
         oodos_call(GS__MEM_FREE, s->tbl);
+    if (s->rtbl)
+        oodos_call(GS__MEM_FREE, s->rtbl);
     s->open = 0;
-    s->tbl = s->first = s->block = 0;
+    s->tbl = s->first = s->block = s->rtbl = 0;
 }
 
 static void close_all(void)
@@ -196,6 +214,9 @@ unsigned gsr_open(const struct gsr_view *v, gsr_set **out)
     s->used = s->room = 0;
     s->next_pages = FIRST_PAGES;
     s->heights = 0;
+    s->tables = 0;
+    s->table_bytes = 0;
+    s->rtbl = 0;
     s->blocks = 1;
     s->code = 0;
     s->memory = (uint32_t)pages << 8;
@@ -230,6 +251,8 @@ unsigned gsr_info(const gsr_set *s, struct gsr_info *i)
     k.memory = s->memory;
     k.blocks = s->blocks;
     k.posts = s->posts;
+    k.tables = s->tables;
+    k.table_bytes = s->table_bytes;
     n = i->len < sizeof k ? i->len : sizeof k;
     to = (uint8_t *)i;
     for (b = 2; b < n; ++b)
@@ -240,21 +263,20 @@ unsigned gsr_info(const gsr_set *s, struct gsr_info *i)
 
 /* The scaler for h (even, 2 to hmax), called by the walk the first time h is drawn: made in the set's block, a new
  * block taken when it hasn't the room, and the table's entry filled. 0, or MEM_ALLOC's error. */
-unsigned gs__gsr_make(gsr_set *s, unsigned h)
+/* `need` bytes in the set's block, a new block taken when it hasn't the room: their address, or 0 with *e
+ * MEM_ALLOC's error. */
+static uint32_t room(gsr_set *s, unsigned need, unsigned *e)
 {
-    unsigned need = gs__gsr_bound(s->height, s->rule, s->row0, s->texh, h), len, pages, least, e;
-    struct gs__gsr_gen g;
-    uint32_t b, at;
-    uint8_t *entry;
-    uint16_t lo;
+    unsigned pages, least;
+    uint32_t b;
 
     if (!s->block || (unsigned)(s->room - s->used) < need) {
         least = (need + 4u + 255u) >> 8;
         pages = s->next_pages < least ? least : s->next_pages;
-        while ((b = alloc(pages, &e)) == 0 && pages > least)
+        while ((b = alloc(pages, e)) == 0 && pages > least)
             pages = pages / 2u < least ? least : pages / 2u;    /* short of memory: a smaller block */
         if (!b)
-            return e;
+            return 0;
         *(uint32_t *)b = s->first;
         s->first = s->block = b;
         s->used = 4;
@@ -263,7 +285,21 @@ unsigned gs__gsr_make(gsr_set *s, unsigned h)
         ++s->blocks;
         s->memory += (uint32_t)pages << 8;
     }
-    at = s->block + s->used;
+    *e = 0;
+    return s->block + s->used;
+}
+
+unsigned gs__gsr_make(gsr_set *s, unsigned h)
+{
+    unsigned need = gs__gsr_bound(s->height, s->rule, s->row0, s->texh, h), len, e;
+    struct gs__gsr_gen g;
+    uint32_t at;
+    uint8_t *entry;
+    uint16_t lo;
+
+    at = room(s, need, &e);
+    if (!at)
+        return e;
     gs__gsr_start(&g, s->pitch, s->height, s->rule, s->row0, s->texh, h);
     len = gs__gsr_emit((uint8_t *)at, &g);
     s->used += (uint16_t)len;
@@ -275,6 +311,54 @@ unsigned gs__gsr_make(gsr_set *s, unsigned h)
     entry[1] = (uint8_t)(lo >> 8);
     entry[3] = 0;
     entry[2] = (uint8_t)(at >> 16);         /* last: the entry is whole once its bank isn't 0 */
+    return GS_OK;
+}
+
+/* The run table for h (even, 2 to hmax), called by the run walk the first time a run of height h is drawn: made in
+ * the set's block, as a scaler is, and gsr_runs's table's entry filled. 0, or MEM_ALLOC's error. */
+unsigned gs__gsr_rmake(gsr_set *s, unsigned h)
+{
+    unsigned need = gs__gsr_rbound(s->height, s->rule, s->row0, s->texh, h), len, e;
+    uint32_t at;
+    uint8_t *entry;
+
+    at = room(s, need, &e);
+    if (!at)
+        return e;
+    len = gs__gsr_rtab((uint8_t *)at, s->pitch, s->height, s->rule, s->row0, s->texh, h);
+    s->used += (uint16_t)len;
+    s->table_bytes += len;
+    ++s->tables;
+    entry = (uint8_t *)s->rtbl + (h / 2u - 1u) * 4u;
+    entry[0] = (uint8_t)at;
+    entry[1] = (uint8_t)(at >> 8);
+    entry[3] = 0;
+    entry[2] = (uint8_t)(at >> 16);
+    return GS_OK;
+}
+
+/* gsr_runs's table of run tables (none made: every entry 0) and the view's row offsets, in one block of their own. */
+static unsigned run_tables(gsr_set *s)
+{
+    unsigned bytes = s->hmax * 2u + (s->height + 1u) * 2u, pages = (bytes + 255u) >> 8, i, e;
+    uint32_t m;
+    uint8_t *p;
+    uint16_t *row;
+    uint16_t off;
+
+    m = alloc(pages, &e);
+    if (!m)
+        return e;
+    p = (uint8_t *)m;
+    for (i = 0; i < s->hmax * 2u; ++i)
+        p[i] = 0;
+    row = (uint16_t *)(m + s->hmax * 2u);
+    for (i = 0, off = 0; i <= s->height; ++i, off = (uint16_t)(off + s->pitch))
+        row[i] = off;
+    s->rtbl = m;
+    ++s->blocks;
+    s->memory += (uint32_t)pages << 8;
+    s->table_bytes += bytes;
     return GS_OK;
 }
 
@@ -325,7 +409,8 @@ unsigned gsr_path(unsigned path)
     return GS_OK;
 }
 
-unsigned gsr_cols(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigned n)
+/* gsr_cols's and gsr_runs's checks, the target locked and the job filled, then the walk; the posts walked kept. */
+static unsigned walk(gsr_set *s, const gsr_tex *t, const void *list, unsigned n, int runs)
 {
     struct gs__gsr_job j;
     uint32_t a;
@@ -334,7 +419,7 @@ unsigned gsr_cols(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigne
 
     if (!gs__inited)
         return GS_E_INIT;
-    if (!set_ok(s) || !tex_ok(t) || (n && !c))
+    if (!set_ok(s) || !tex_ok(t) || (n && !list))
         return GS_E_BADARG;
     s->posts = 0;
     if (gs__rpath == GSR_CARD)
@@ -343,6 +428,11 @@ unsigned gsr_cols(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigne
         return GS_OK;
     if (t->bytes < s->texh)
         return GS_E_BADARG;     /* not one whole column */
+    if (runs && !s->rtbl) {
+        e = run_tables(s);
+        if (e)
+            return e;
+    }
     if (s->onsurf) {
         if (gs__surf_gen(s->surf) != s->gen)
             return GS_E_STATE;  /* freed since gsr_open */
@@ -353,7 +443,7 @@ unsigned gsr_cols(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigne
     } else {
         a = s->mem;
     }
-    j.list = (uint32_t)c;
+    j.list = (uint32_t)list;
     j.n = (uint16_t)n;
     j.width = s->width;
     j.base = (uint16_t)a;
@@ -364,7 +454,13 @@ unsigned gsr_cols(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigne
     j.texlim = t->bytes - s->texh;
     j.banklim = (uint16_t)(0x10000ul - s->texh);
     j.set = s;
-    e = gs__gsr_walk(&j);
+    j.rtbl = s->rtbl - 4u;
+    j.vrow = s->rtbl + (uint32_t)s->hmax * 2u;
+    j.vh = s->height;
+    j.texh = s->texh;
+    j.pitch = s->pitch;
+    j.pdbr = 0;
+    e = runs ? gs__gsr_rwalk(&j) : gs__gsr_walk(&j);
     s->posts = j.done;
     if (s->onsurf) {
         u = gss_unlock(s->surf);
@@ -372,4 +468,14 @@ unsigned gsr_cols(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigne
             e = u;
     }
     return e;
+}
+
+unsigned gsr_cols(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigned n)
+{
+    return walk(s, t, c, n, 0);
+}
+
+unsigned gsr_runs(gsr_set *s, const gsr_tex *t, const struct gsr_run *r, unsigned n)
+{
+    return walk(s, t, r, n, 1);
 }

@@ -1,12 +1,13 @@
 # OOGS game rendering: scaled columns
 
-This part of the reference covers G5a: scaled columns drawn in software (`gsr_`, `<gs/gsr.h>`, brought by `<gs.h>`).
+This part of the reference covers G5a and G5b: scaled columns and runs drawn in software (`gsr_`, `<gs/gsr.h>`, brought by `<gs.h>`).
 The header says the same of each call, beside its declaration; where the two differ, that is a fault to fix. The rules
 every call keeps are G1's ([reference.md](reference.md)).
 
 - [What it is for](#what-it-is-for)
 - [The calls](#the-calls)
 - [The pixel rule](#the-pixel-rule)
+- [Runs: sprites, overlays, anything see-through](#runs-sprites-overlays-anything-see-through)
 - [Where the posts go: a surface or a frame in memory](#where-the-posts-go-a-surface-or-a-frame-in-memory)
 - [The scalers, and the memory they take](#the-scalers-and-the-memory-they-take)
 - [The times measured](#the-times-measured)
@@ -22,16 +23,19 @@ the view's middle, or a horizon the set names. Many games draw with nothing else
   walls is one post for each screen column, or fewer, wider ones where neighbouring columns match.
 - **A 2.5D or sprite-scaling game** draws a scaled picture (a pillar, a tree, a building's face) standing on the
   horizon, centred on it as the walls are, as side-by-side posts of the picture's columns, all at the picture's
-  height. A picture placed at its own row (a pseudo-3D road's objects, each on the road at its distance) needs each
-  post's own placement: that is G5b's.
+  height. A picture with see-through parts, or placed at its own row (a pseudo-3D road's objects, each on the road at
+  its distance), is drawn by runs (`gsr_runs`): each carries its own top row.
+- **Anything see-through, drawn by columns:** a sprite, a weapon or a cockpit over the view, a tree's leaves. A
+  column of the picture is one or more runs, each a span of its opaque texels, scaled as the whole column would be;
+  the pixels between runs are left as they were.
 
 GS draws a whole frame's list of posts in one call, `gsr_cols`. A post is `w` screen columns from `x`, each showing the
 same texture column at height `h`; the list is walked in assembly and each column drawn by straight code made for its
 height (a *scaler*), so a program pays for no call a column. A post may hang off either edge of the view.
 
-Use it when a frame is mostly vertical texture runs centred on one row. It isn't the tool for floors and ceilings
-(spans), for a view whose horizon moves from frame to frame (columns centred anywhere: G6's textured columns), or for
-pictures with see-through texels (G5b's sprite runs).
+Use it when a frame is mostly vertical texture runs. It isn't the tool for floors and ceilings (spans), or for walls
+whose horizon moves from frame to frame at speed (a set's walls are centred on one row: runs can draw them placed, at
+a run's cost, and G6's textured columns are the tool for it).
 
 ## The calls
 
@@ -63,7 +67,9 @@ gsd_flip();
 | `gsr_tex_close(t)` | the texture forgotten (GS keeps no copy: the program's memory is the texture) |
 | `gsr_cols(set, t, c, n)` | posts `c[0]` to `c[n - 1]` drawn, in order, a later one over an earlier |
 | `gsr_path(path)` | `GSR_AUTO` (from `gs_init`), `GSR_SOFT`, or `GSR_CARD` (`GS_E_UNSUPP` until a card has the command) |
+| `gsr_runs(set, t, r, n)` | runs `r[0]` to `r[n - 1]` drawn, in order: parts of posts, each placed by its own top row or the set's ([Runs](#runs-sprites-overlays-anything-see-through)) |
 | `gsr_col_ref(dest, pitch, tex, texh, h, vh, rule, row0)` | one column by the pixel rule, in plain C: the rule's statement and the tests' oracle |
+| `gsr_run_ref(dest, pitch, tex, texh, h, vh, top, t0, t1, y0, y1)` | one run by the same rule, in plain C |
 
 `struct gsr_col` is 10 bytes: `int16_t x`, `uint16_t w`, `uint16_t h`, `uint32_t tex`. A texture column is `texh`
 bytes in a row, its top texel first, so a 64 × 64 wall texture stored column by column is 64 columns at offsets 0, 64,
@@ -118,6 +124,55 @@ centred, and cost nothing a column: they are built into the scalers.
 A horizon that moves from frame to frame (looking up and down, a view that bobs) needs a set for each place it can
 be, as the scalers are made for the placement: that is G6's textured columns.
 
+## Runs: sprites, overlays, anything see-through
+
+```c
+struct gsr_run r[...];          /* a list, as gsr_col's */
+r[i].x = x;  r[i].w = 1;  r[i].h = height;  r[i].tex = column * 64ul;   /* as a post's */
+r[i].t0 = 10;  r[i].t1 = 40;    /* texels 10 to 39 of the column: an opaque span */
+r[i].top = GSR_TOP_SET;         /* centred as the set's walls are; or any view row: r[i].top = foot - height */
+r[i].y0 = 0;  r[i].y1 = 200;    /* the view's rows it may write: here all of a 200-row view's */
+gsr_runs(set, tex, r, n);
+```
+
+`struct gsr_run` is 20 bytes: a `gsr_col` (`x`, `w`, `h`, `tex`), then `uint16_t t0, t1` and `int16_t top, y0, y1`. Like
+`gsr_col` it has no `len`: it is a list's element, and the call's `n` gives the list; a different kind of run would be
+a different call. A run draws the rows texels `t0` to `t1 - 1` take in the whole post of height `h`: post rows
+`(t0 × h) / texh` to `(t1 × h) / texh - 1`, at the view's rows `top + row`, by the pixel rule's texel for each row.
+So two runs `t0..t1` and `t1..t2` of one post meet with no gap and no overlap, and a run `0..texh` at `GSR_TOP_SET`
+is the post `gsr_cols` draws. Only the view's columns and its rows `y0` to `y1 - 1` are written: a run may start
+above the view or end below it, and hang off either side.
+
+- **Placement.** `top` is the post's top row in the view, signed: a sprite standing on the floor at the horizon is
+  `GSR_TOP_SET` (centred as the set's walls are); an object on a road line, a sprite at any height, a weapon at the
+  view's bottom (`top = view height - h`) give their own. `GSR_TOP_SET` is −32,768, no row a game draws at.
+- **Clipped to rows.** `y0` and `y1` are the view's rows a run may write, each taken to the view (below 0 as 0, past
+  its height as its height), so `0` and the view's height clip nothing. A sprite behind a low wall gives the wall's
+  top row as `y1`; one seen over a sill gives the row after the sill as `y0`; a window gives both. The rows clipped
+  away cost nothing, and a clip may fall anywhere, inside one texel's rows too.
+- **Several runs a column.** A sprite's column with see-through gaps is a run for each opaque span; runs are drawn
+  in order, a later over an earlier, as posts are.
+- **See-through is by runs, not by a texel value.** A transparent texel value would cost a test at every pixel of
+  every post, walls too; a run costs once for a span. A game that has its pictures with a transparent value turns
+  each column into its spans once, when it loads them.
+- **The same scalers.** A run enters its height's scaler at its first row's store, with Y and A loaded with that
+  row's texel, and leaves at an `RTL` written for the call over the first byte of the row after its last, put back
+  after. The stores land on the run's rows by the bank register and X (the view's address plus the run's row offset,
+  less the scaler's own operand for that row): no other code is made, and `gsr_cols` is as it was.
+- **Run tables.** The first run of a height also makes that height's run table, in the set's blocks: 10 bytes of
+  header, each texel's first row (a word each, `texh + 1`), each of the post's rows' texels (a byte, `h`), and each
+  of the scaler's rows' code offsets (a word, its rows + 1): 10 + 2 (texh + 1) + h + 2 (rows + 1) bytes. The first
+  `gsr_runs` on a set also takes 4 bytes for each even height (1 KB at `hmax` 512) and the view's row offsets (2
+  bytes a row and one more). `gsr_info`'s `tables` and `table_bytes` say how many and how much; `gsr_close` frees
+  them. The memory they take is in *How much, at the largest view*, below.
+- **Split at the scaler's rows; the plain way for the rest.** A scaler holds only the rows the set's placement shows
+  (a post taller than the view keeps its middle). A run whose rows go past those (a tall post placed off the set's
+  centring) draws the rows the scaler has through it and only the rest, above them or below, a row at a time from its
+  run table: the same pixels, the rest at some 55 cycles a pixel rather than 5 to 13.
+
+**Errors** as `gsr_cols`'s, and `GS_E_BADARG` for `t0` over `t1` or `t1` over the set's `texh` (the runs before
+drawn, none after, `gsr_info`'s `posts` the runs before). `t0` = `t1` draws nothing.
+
 ## Where the posts go: a surface or a frame in memory
 
 A view has one target, and its bytes must all lie in one 64 KB bank: the scalers store through the bank register, a
@@ -154,8 +209,8 @@ draws one post at every height it will use while it loads (a list of `hmax / 2` 
 
 **Where they live.** In the program's memory from OODOS (`MEM_ALLOC`, never across a bank): the set's table, 4 bytes
 for each even height (1 KB at `hmax` 512), and blocks of code, the first 4 KB and each after twice the last, to 32 KB.
-Each scaler is placed whole in one block, so each lies within one bank. `gsr_close` frees all of it (`MEM_FREE`), and
-`gs_shutdown` closes every set; `gsr_info` says what a set holds now.
+Each scaler is placed whole in one block, so each lies within one bank; run tables go in the same blocks. `gsr_close`
+frees all of it (`MEM_FREE`), and `gs_shutdown` closes every set; `gsr_info` says what a set holds now.
 
 **How much, at the largest view.** A 320 × 200 view is the largest one bank holds (64,000 bytes). Every even height to
 512 made for it:
@@ -170,6 +225,21 @@ Each scaler is placed whole in one block, so each lies within one bank. `gsr_clo
 A scaler's code grows with the rows it stores (up to the view's height) and the texels it shows (up to `texh`), so a
 post taller than the view costs no more than one as tall as it. A game that draws only some heights holds only theirs.
 A program's memory plan counts the full figure for its view, as a set may come to hold every height.
+
+**Runs add their run tables**, one a height drawn as runs (10 + 2 (texh + 1) + h + 2 (rows + 1) bytes), and, once a
+set, the table of them and the view's row offsets (1 KB at `hmax` 512, and 402 bytes at 200 rows). Every even height
+to 512 as runs, worked out from that size (the tables go in the same blocks as the code, so the blocks held grow by
+about as much):
+
+| View height | texh | Run tables | Bytes | With the scalers' code |
+| --- | --- | --- | --- | --- |
+| 200 | 64 | 256 | 184,744 bytes | 344,970 bytes |
+| 200 | 128 | 256 | 217,512 bytes | 408,733 bytes |
+| 200 | 32 | 256 | 168,360 bytes | 311,557 bytes |
+| 120 | 64 | 256 | 156,504 bytes | 265,385 bytes |
+
+A game that draws both posts and runs at every height plans for both figures: at 320 × 200 and `texh` 64, some
+345 KB, not the scalers' 160 KB alone.
 
 ## The times measured
 
@@ -204,6 +274,33 @@ walk, every column.
 - **The walls alone at mid distance take 48 ms**: some 21 frames a second before anything else. A game that wants 30
   or more needs the card's scaled-column command (G5c, when the card has it) or a smaller view.
 
+**Runs**, by the same measurement (320 runs a call, one column each, into the locked back buffer; the posts' figures
+above are the same heights drawn whole by `gsr_cols`):
+
+| What | A call | Cycles a run |
+| --- | --- | --- |
+| 320 runs, h 24, texels 0-64 | 40.8 ms | 1,304 |
+| 320 runs, h 64, texels 0-64 | 56.4 ms | 1,803 |
+| **320 runs, h 128, texels 0-64** | **66.4 ms** | **2,122** |
+| 320 runs, h 128, texels 16-48 (half the post) | 51.3 ms | 1,640 |
+| 320 runs, h 128, texels 28-36 (an eighth) | 37.7 ms | 1,205 |
+| 320 runs, h 200, texels 0-64 | 77.7 ms | 2,483 |
+| 320 runs, h 128, placed off the set's centring (top 20) | 67.0 ms | 2,141 |
+| 320 runs, h 400, top −150: 150 rows through the scaler, 50 the plain way | 154.0 ms | 4,922 |
+| 320 runs, h 400, top −320: 80 rows, all the plain way | 165.8 ms | 5,299 |
+| one object of 60 columns, h 400, top −150 (split), a call | 29.3 ms | 4,994 |
+| **20 sprites of 64 columns at h 128, two runs a column, a call each** | **347.6 ms** | **1,389** (2,777 a column) |
+
+- **A run costs some 600 cycles more than a post's walk:** t0 and t1 checked, the rows taken from the run
+  table and clipped to `y0` and `y1`, and the entry worked out and the `RTL` written and put back (none when the run
+  ends at the scaler's last row). What a run of the last run's height, top or post needs is kept from it: the second
+  run of a sprite's column costs least. A placed run costs what a centred one does.
+- **The rest of a split run, the plain way, is some 50 cycles a pixel**, against 5 to 13 through a scaler: a post
+  taller than the view placed off the set's centring (an object close up on a road line) draws most of its rows
+  through the scaler and only those past the scaler's the plain way.
+- **20 sprites of 64 columns at mid distance take 348 ms**: runs suit a few sprites a frame, an overlay, or a weapon,
+  not a crowd. The per-run cost is the walk's, not the scalers'.
+
 ## What it doesn't do, and why
 
 These were chosen so the calls serve most games of the kind, not one; each says what a game that needs more uses.
@@ -211,7 +308,7 @@ These were chosen so the calls serve most games of the kind, not one; each says 
 - **Columns are centred on one row a set.** The scalers are made for the set's placement, the clip built in, so a
   horizon off the view's middle or a view in strips costs nothing a column. A game whose horizon moves (looking up
   and down, a view that bobs) would need a set for each place; its columns are G6's textured columns, which start at
-  any row. A post placed at its own row (a road's objects) is G5b's.
+  any row. Runs (`gsr_runs`) carry their own top row, at a run's cost.
 - **One byte a pixel (`GS_I8`) and textures of bytes.** The OO-2's 320 × 200 game screens are I8; a `GS_RGB444` view
   would need scalers of 16-bit stores, which no game asks for yet.
 - **One bank a view.** The scalers' stores go through the bank register. 320 × 200 fits; a larger frame (640 wide, or
@@ -220,8 +317,9 @@ These were chosen so the calls serve most games of the kind, not one; each says 
 - **Texture columns of 1-256 texels, heights to 512, views to 4,096.** Taller texture columns than any 320 × 200
   game draws are refused so a scaler's size stays bounded (at most 3 bytes a row and 5 a texel: under 3 KB), and so
   that one block of code always holds one.
-- **No see-through texels.** Every row of a post is stored. Sprites and the weapon, with their transparent parts,
-  are G5b's runs (`gsr_runs`), which enter the same scalers part way.
+- **No see-through texels in a post; no transparent texel value at all.** Every row of a post is stored. Pictures
+  with see-through parts are runs (`gsr_runs`), a span of opaque texels each: a transparent value tested at every
+  pixel would slow every post and every run.
 - **The card's path is later.** `GSR_CARD` returns `GS_E_UNSUPP`, and caps `GSC2_SCOL` stays 0, until the video card
   has its scaled-column command (V4, oo-2 issue 42) and OODOS's `VID_DRAW` takes it (G5c). The calls and records then
   draw by the card as they are.

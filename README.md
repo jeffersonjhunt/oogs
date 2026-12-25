@@ -28,8 +28,9 @@ scrolled world, and fonts; G3, DMA transfers (oogs issue 7): rectangles to and f
 OODOS has it (2.14), and surfaces loaded straight from files by DMA; G4, sound (oogs issue 8): effects with volume, pan
 and pitch, music (MOD, `.sid` tunes, note blocks) and streams fed as the card asks, loaded by DMA from memory or from a
 file; G5a, scaled columns (oogs issue 14): a whole frame's list of posts drawn in one call, in software, into a surface
-or a frame in memory, for any ray-cast, 2.5D or sprite-scaling game. Not yet: sprite runs and the card's and the OO-AP's
-paths (the rest of G5), DOOM's columns and spans (G6), and assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
+or a frame in memory, for any ray-cast, 2.5D or sprite-scaling game; G5b, runs (oogs issue 15): parts of posts, each
+placed at its own row, for sprites, overlays and anything see-through. Not yet: the card's and the OO-AP's paths (the
+rest of G5), DOOM's columns and spans (G6), and assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
 the work is on the OOCS project board on Gitea.
 
 Building and using it

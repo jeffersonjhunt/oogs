@@ -12,6 +12,13 @@
  *   - it reads only texels 0 to texh - 1, and stores once to each row it covers, as many as the rule says.
  * And gsr_col_ref against the rule for every height from 1 to 1,100, odd ones too.
  *
+ * G5b's runs, at most of those shapes: for every even height, the run table gs__gsr_rtab makes (no more than
+ * gs__gsr_rbound), and runs at many tops (the set's, near it, above the view, below it, partly off both edges) and
+ * texel ranges (whole, one texel, the first, the last, a middle third), each drawn by a model of the run walk (the
+ * scaler entered at the run's first row's store with Y and A loaded, left at an RTL patched in at the row after its
+ * last, its stores moved to the run's rows; or the plain way, a row at a time) and by gsr_run_ref, both against the
+ * rule for runs stated apart, the texel indices too; and a post drawn as two runs that meet is the whole post.
+ *
  * Copyright (c) 2026 Jefferson J. Hunt. MIT licence (LICENSE).
  */
 #include <stdio.h>
@@ -186,6 +193,237 @@ static void one(unsigned vh, unsigned pitch, unsigned texh)
         fail("no height drew anything", vh, pitch, texh, 0);
 }
 
+/* ---- runs ------------------------------------------------------------------------------------------------- */
+
+static unsigned rd16(const uint8_t *p)
+{
+    return p[0] | (unsigned)p[1] << 8;
+}
+
+/* The rule for a run, stated apart: rows floor(t0 h / texh) to floor(t1 h / texh) - 1 of the post, at the view's rows
+ * top + r, those in the view alone, row r texel (texh r + texh - 1) / h. col[] the column's view rows. */
+static void run_rule(uint8_t *col, uint16_t *idx, const uint8_t *tex, unsigned texh, unsigned h, unsigned vh, long top,
+                     unsigned t0, unsigned t1, long y0, long y1)
+{
+    unsigned long r, a = (unsigned long)t0 * h / texh, b = (unsigned long)t1 * h / texh, t;
+    long y;
+
+    if (y0 < 0)
+        y0 = 0;
+    if (y1 > (long)vh)
+        y1 = (long)vh;
+    for (r = a; r < b; ++r) {
+        y = top + (long)r;
+        if (y < y0 || y >= y1)
+            continue;
+        t = ((unsigned long)texh * r + texh - 1u) / h;
+        col[y] = tex[t];
+        if (idx)
+            idx[y] = (uint16_t)t;
+    }
+}
+
+/* The scaler for rows [ma, mb) of the run, entered at row ma's store and left at an RTL at row mb (patched unless mb
+ * is R1, where the scaler's own is), its stores moved by x to the run's rows. 0, or what went wrong. */
+static int through(const uint8_t *code, unsigned len, const uint8_t *rt, unsigned pitch, unsigned vh,
+                   const uint8_t *tex, unsigned texh, long top, long ma, long mb, uint8_t *col, uint16_t *idx)
+{
+    static uint8_t patched[4096];
+    long r0 = (long)rd16(rt + GS__RT_R0), r1 = (long)rd16(rt + GS__RT_R1);
+    long ts = (long)(int16_t)rd16(rt + GS__RT_TOP), x, at;
+    const uint8_t *otex = rt + rd16(rt + GS__RT_OTEX), *off = rt + rd16(rt + GS__RT_OOFF);
+    unsigned pc, pat, y, acc, ty, op;
+
+    x = (top + ma) * (long)pitch - (ma + ts) * (long)pitch;    /* vrow[top + ma] - vrow[ma + the set's top] */
+    pc = rd16(off + 2u * (unsigned)(ma + 1 - r0)) - 3u;
+    pat = rd16(off + 2u * (unsigned)(mb - r0));
+    if (pat >= len || pc >= pat)
+        return 11;
+    memcpy(patched, code, len);
+    if (mb != r1)
+        patched[pat] = GS__OP_RTL;
+    else if (patched[pat] != GS__OP_RTL)
+        return 10;                      /* row R1's byte is the scaler's own RTL */
+    y = otex[ma];
+    if (y >= texh)
+        return 12;
+    acc = tex[y];
+    ty = y;
+    for (;;) {
+        if (pc >= len)
+            return 13;
+        switch (patched[pc]) {
+        case GS__OP_LDY_IMM:
+            y = patched[pc + 1] | (unsigned)patched[pc + 2] << 8;
+            pc += 3;
+            break;
+        case GS__OP_INY:
+            y = (y + 1u) & 0xFFFFu;
+            pc += 1;
+            break;
+        case GS__OP_LDA_DLY:
+            if (y >= texh)
+                return 14;
+            acc = tex[y];
+            ty = y;
+            pc += 2;
+            break;
+        case GS__OP_STA_ABSX:
+            op = patched[pc + 1] | (unsigned)patched[pc + 2] << 8;
+            at = (long)op + x;
+            if (at < 0 || at % (long)pitch || at / (long)pitch >= (long)vh)
+                return 15;              /* not a row of the view */
+            col[at / (long)pitch] = (uint8_t)acc;
+            idx[at / (long)pitch] = (uint16_t)ty;
+            pc += 3;
+            break;
+        case GS__OP_RTL:
+            return pc == pat ? 0 : 16;  /* left at the patched RTL, not before */
+        default:
+            return 17;
+        }
+    }
+}
+
+/* The run walk's way with one run (gsr_col.s's rwalk, for one column), in C: the run's rows clipped to the view's
+ * y0..y1, those among the scaler's (R0 to R1) through it and the rest the plain way. 0, or what went wrong; *fast and
+ * *plain 1 if any rows went each way. */
+static int run_walk(const uint8_t *code, unsigned len, const uint8_t *rt, unsigned h, unsigned vh, unsigned pitch,
+                    const uint8_t *tex, unsigned texh, long top, unsigned t0, unsigned t1, long y0, long y1,
+                    uint8_t *col, uint16_t *idx, int *fast, int *plain)
+{
+    long a = (long)rd16(rt + GS__RT_RF + 2u * t0), b = (long)rd16(rt + GS__RT_RF + 2u * t1);
+    long r0 = (long)rd16(rt + GS__RT_R0), r1 = (long)rd16(rt + GS__RT_R1), r, ma, mb;
+    const uint8_t *otex = rt + rd16(rt + GS__RT_OTEX);
+    unsigned y;
+    int e;
+
+    *fast = *plain = 0;
+    if (rd16(rt + GS__RT_RF + 2u * texh) != h || rd16(rt + GS__RT_RF) != 0)
+        return 19;                      /* rf[] runs from the post's first row to its end */
+    y0 = y0 < 0 ? 0 : y0 > (long)vh ? (long)vh : y0;
+    y1 = y1 < 0 ? 0 : y1 > (long)vh ? (long)vh : y1;
+    if (y0 - top > a)
+        a = y0 - top;
+    if (y1 - top < b)
+        b = y1 - top;
+    if (a >= b)
+        return 0;
+    ma = a > r0 ? a : r0;
+    mb = b < r1 ? b : r1;
+    if (ma < mb) {
+        *fast = 1;
+        e = through(code, len, rt, pitch, vh, tex, texh, top, ma, mb, col, idx);
+        if (e)
+            return e;
+    }
+    for (r = a; r < b; ++r) {           /* the plain way: the rows not through the scaler */
+        if (ma < mb && r >= ma && r < mb)
+            continue;
+        *plain = 1;
+        y = otex[r];
+        if (y >= texh)
+            return 18;
+        col[top + r] = tex[y];
+        idx[top + r] = (uint16_t)y;
+    }
+    return 0;
+}
+
+static unsigned long runs_fast, runs_plain, runs_split;
+
+static void runs(unsigned vh, unsigned pitch, unsigned texh)
+{
+    static uint8_t code[4096], rt[8192], tex[256], want[4200], got[4200], ref[4200];
+    static uint16_t want_idx[4200], got_idx[4200];
+    unsigned h, len, rlen, bound, i, j, c, t0, t1, k;
+    long ts, top, tops[13], y0, y1;
+    int e, fast, plain;
+
+    texture(tex, texh, vh + pitch + 1u);
+    for (h = 2; h <= MAXH; h += 2) {
+        ++checks;
+        len = gs__gsr_gen(code, pitch, vh, c_rule, c_row0, texh, h);
+        bound = gs__gsr_rbound(vh, c_rule, c_row0, texh, h);
+        if (bound > sizeof rt) {
+            fail("run table bound past the buffer", vh, pitch, texh, h);
+            continue;
+        }
+        memset(rt, 0xEE, sizeof rt);
+        rlen = gs__gsr_rtab(rt, pitch, vh, c_rule, c_row0, texh, h);
+        if (rlen > bound)
+            fail("run table longer than its bound", vh, pitch, texh, h);
+        ts = gs__gsr_top(vh, c_rule, c_row0, h);
+        tops[0] = ts;
+        tops[1] = ts - 1;
+        tops[2] = ts + 1;
+        tops[3] = ts - 7;
+        tops[4] = ts + 13;
+        tops[5] = -(long)h + 1;
+        tops[6] = -(long)h / 2;
+        tops[7] = 0;
+        tops[8] = (long)vh / 2;
+        tops[9] = (long)vh - 1;
+        tops[10] = (long)vh;
+        tops[11] = -(long)h;
+        tops[12] = (long)vh - (long)h;
+        for (i = 0; i < 13; ++i)
+            for (j = 0; j < 7; ++j)
+              for (c = 0; c < 4; ++c) {
+                top = tops[i];
+                /* the clip: none; a low wall's (y1 two thirds down); a sill's (y0 a third down) with y1 past the view;
+                 * a few rows, maybe within one texel's, from y0 below 0 */
+                y0 = c == 2 ? (long)vh / 3 : c == 3 ? (long)(h + i) % 7 - 3 : 0;
+                y1 = c == 1 ? 2L * (long)vh / 3 : c == 2 ? (long)vh + 9 : c == 3 ? y0 + 1 + (long)(i + j) % 5
+                   : (long)vh;
+                t0 = j == 0 ? 0 : j == 1 ? 0 : j == 2 ? texh - 1u : j == 3 ? texh / 3u : j == 4 ? 1u : j == 5
+                   ? texh / 2u : texh;
+                t1 = j == 0 ? texh : j == 1 ? 1u : j == 2 ? texh : j == 3 ? (2u * texh + 2u) / 3u : j == 4
+                   ? (texh > 1u ? texh - 1u : 1u) : j == 5 ? texh / 2u + 1u : texh;
+                if (t0 > t1)
+                    t0 = t1;
+                ++checks;
+                memset(want, SENT, vh);
+                memset(got, SENT, vh);
+                memset(ref, SENT, vh);
+                memset(want_idx, 0xFF, vh * 2u);
+                memset(got_idx, 0xFF, vh * 2u);
+                run_rule(want, want_idx, tex, texh, h, vh, top, t0, t1, y0, y1);
+                gsr_run_ref(ref, 1, tex, texh, h, vh, (int)top, t0, t1, (int)y0, (int)y1);
+                e = run_walk(code, len, rt, h, vh, pitch, tex, texh, top, t0, t1, y0, y1, got, got_idx, &fast,
+                             &plain);
+                if (e) {
+                    printf("  run walk stop %d: top %ld t0 %u t1 %u y0 %ld y1 %ld\n", e, top, t0, t1, y0, y1);
+                    fail("the run walk", vh, pitch, texh, h);
+                    continue;
+                }
+                if (memcmp(want, ref, vh))
+                    fail("gsr_run_ref against the rule for runs", vh, pitch, texh, h);
+                if (memcmp(want, got, vh) || memcmp(want_idx, got_idx, vh * 2u)) {
+                    printf("  top %ld t0 %u t1 %u y0 %ld y1 %ld fast %d plain %d\n", top, t0, t1, y0, y1, fast,
+                           plain);
+                    fail("the run walk against the rule for runs", vh, pitch, texh, h);
+                }
+                if (fast && plain)
+                    ++runs_split;
+                else if (fast)
+                    ++runs_fast;
+                else if (plain)
+                    ++runs_plain;
+              }
+        /* a post as two runs that meet, at the set's top: the whole post, as gsr_col_ref draws it */
+        ++checks;
+        k = texh / 2u;
+        memset(want, SENT, vh);
+        memset(ref, SENT, vh);
+        gsr_col_ref(want, 1, tex, texh, h, vh, c_rule, c_row0);
+        gsr_run_ref(ref, 1, tex, texh, h, vh, (int)ts, 0, k, 0, (int)vh);
+        gsr_run_ref(ref, 1, tex, texh, h, vh, (int)ts, k, texh, 0, (int)vh);
+        if (memcmp(want, ref, vh))
+            fail("two runs that meet against the whole post", vh, pitch, texh, h);
+    }
+}
+
 int main(void)
 {
     static const unsigned vhs[] = { 200, 160, 152, 151, 120, 64, 2, 1 };
@@ -206,7 +444,10 @@ int main(void)
                            : p == 4 ? 2u * vh : vh;
                     c_row0 = p == 3 || p == 5 ? vh : p == 4 ? vh / 2u : 0u;
                     one(vh, pitches[j], texhs[k]);
+                    if (j % 2u == 0)
+                        runs(vh, pitches[j], texhs[k]);
                 }
-    printf("gsr_check: %u comparisons, %lu pixels by the scalers, %u failed\n", checks, pixels, fails);
+    printf("gsr_check: %u comparisons, %lu pixels by the scalers, runs %lu through them, %lu the plain way and %lu "
+           "split, %u failed\n", checks, pixels, runs_fast, runs_plain, runs_split, fails);
     return fails ? 1 : 0;
 }
