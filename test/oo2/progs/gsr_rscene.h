@@ -9,7 +9,7 @@
 
 #include "gsr_scene.h"
 
-#define RS_FIXED    7u          /* run scenes 0-6 fixed; 7 on seeded */
+#define RS_FIXED    10u         /* run scenes 0-9 fixed; 10 on seeded */
 #define RS_SEEDED   6u
 #define RS_COUNT    (RS_FIXED + RS_SEEDED)
 #define RS_MAXRUNS  SC_MAXPOSTS
@@ -17,7 +17,8 @@
 /* The run scenes' views (gsr_scene.h's struct, its split and hog unused). */
 static const struct sc_view rs_views[RS_COUNT] = {
     /* the fixed: sprites at the set's centring; objects standing on a road line; a weapon over a view in memory; the
-     * big texture's bank line; a placed set (a strip of a taller rule); the surface's second bank; the edges */
+     * big texture's bank line; a placed set (a strip of a taller rule); the surface's second bank; the edges; runs
+     * split at the scaler's rows, above and below, in a whole view and in a placed set's; runs clipped to rows */
     { 0, 0, 0, 0, 320, 200, 320, 512, 64 },
     { 0, 0, 0, 0, 320, 200, 320, 512, 64 },
     { 1, 1, 5, 3, 300, 120, 336, 256, 32 },
@@ -25,6 +26,9 @@ static const struct sc_view rs_views[RS_COUNT] = {
     { 0, 0, 8, 10, 300, 90, 320, 512, 64, 300, 160 },
     { 0, 0, 0, 205, 320, 35, 320, 512, 64 },
     { 1, 0, 0, 0, 320, 200, 320, 480, 64 },
+    { 0, 0, 0, 0, 320, 200, 320, 512, 64 },
+    { 0, 0, 8, 10, 300, 90, 320, 512, 64, 300, 160 },
+    { 1, 0, 0, 0, 320, 200, 320, 512, 64 },
     /* the seeded: both targets, other texture heights, placed sets */
     { 0, 0, 0, 0, 320, 200, 320, 512, 64 },
     { 1, 0, 0, 0, 320, 200, 320, 512, 64 },
@@ -34,6 +38,7 @@ static const struct sc_view rs_views[RS_COUNT] = {
     { 1, 0, 0, 0, 320, 200, 320, 200, 256 },
 };
 
+/* A run clipped to no rows but the view's: y0 0 and y1 past the view (taken to its height). */
 static void rs_run(struct gsr_run *p, int32_t x, uint16_t w, uint16_t h, uint32_t col, uint16_t texh, uint16_t t0,
                    uint16_t t1, int32_t top)
 {
@@ -44,6 +49,14 @@ static void rs_run(struct gsr_run *p, int32_t x, uint16_t w, uint16_t h, uint32_
     p->t0 = t0;
     p->t1 = t1;
     p->top = (int16_t)top;
+    p->y0 = 0;
+    p->y1 = 32767;
+}
+
+/* The set's centring for an even h in view v: (rule - h) / 2 - row0, rule 0 the view's height. */
+static int32_t rs_centred(const struct sc_view *v, uint16_t h)
+{
+    return ((int32_t)(v->rule ? v->rule : v->height) - (int32_t)h) / 2 - (int32_t)v->row0;
 }
 
 /* A sprite: `sw` columns from x, each 1 to 3 runs of its opaque texels (cuts from `st`), texture columns from col, w
@@ -120,6 +133,74 @@ static uint16_t rs_runs(uint16_t k, uint32_t seed, struct gsr_run *p)
                       i & 1u ? GSR_TOP_SET : (int32_t)(i * 9u) - 40, i * 13u, ncols, v->texh, &st);
         return n;
     }
+    if (k == 7) {               /* posts taller than the view, placed off the set's centring: split, plain above or below */
+        for (i = 0; i < 80u; ++i) {
+            h = (uint16_t)(202u + (i * 74u) % 300u);
+            top = rs_centred(v, h) + (i & 1u ? 1 : -1) * (int32_t)(1u + (i * 13u) % 70u);
+            rs_run(&p[n++], (int32_t)i * 4, 4, h, i * 5u, v->texh, (uint16_t)(i % 8u), (uint16_t)(56u + i % 9u), top);
+        }
+        return n;
+    }
+    if (k == 8) {               /* a placed set's: posts cut by its strip at the centring, placed off it, both ways */
+        for (i = 0; i < 60u; ++i) {
+            h = (uint16_t)(40u + (i * 46u) % 400u);
+            top = rs_centred(v, h) + (i & 1u ? 1 : -1) * (int32_t)(1u + (i * 7u) % 45u);
+            rs_run(&p[n++], (int32_t)i * 5, 5, h, i * 3u, v->texh, 0, v->texh, top);
+        }
+        return n;
+    }
+    if (k == 9) {               /* clipped to rows: behind a low wall (y1), over a sill (y0), both, inside one texel */
+        for (i = 0; i < 12u; ++i) {                     /* sprites behind a wall whose top is row 120 + i */
+            h = (uint16_t)(60u + i * 20u);
+            w = n;
+            rs_sprite(p, &n, (int32_t)i * 9, 8, 1, h, i & 1u ? GSR_TOP_SET : 130 - (int32_t)h, i * 7u, ncols,
+                      v->texh, &st);
+            for (; w < n; ++w)
+                p[w].y1 = (int16_t)(120u + i);
+        }
+        for (i = 0; i < 12u; ++i) {                     /* seen over a sill whose last row is 59 + i */
+            h = (uint16_t)(80u + i * 24u);
+            w = n;
+            rs_sprite(p, &n, 110 + (int32_t)i * 9, 8, 1, h, i & 1u ? GSR_TOP_SET : 40 - (int32_t)i * 9, i * 11u,
+                      ncols, v->texh, &st);
+            for (; w < n; ++w)
+                p[w].y0 = (int16_t)(60u + i);
+        }
+        for (i = 0; i < 12u; ++i) {                     /* through a window, rows 70 + i to 150 - i, tall ones split */
+            h = (uint16_t)(150u + i * 30u);
+            w = n;
+            rs_sprite(p, &n, 220 + (int32_t)i * 8, 7, 1, h, i & 1u ? GSR_TOP_SET : rs_centred(v, h) + 30 - (int32_t)i * 6,
+                      i * 5u, ncols, v->texh, &st);
+            for (; w < n; ++w) {
+                p[w].y0 = (int16_t)(70u + i);
+                p[w].y1 = (int16_t)(150u - i);
+            }
+        }
+        for (i = 0; i < 48u; ++i) {                     /* a few rows inside one texel's (h 400: 6 or 7 rows each) */
+            top = i & 1u ? GSR_TOP_SET : -60 - (int32_t)i;
+            rs_run(&p[n], 240 + (int32_t)i, 1, 400, 60u + i, v->texh, 0, v->texh, top);
+            h = (uint16_t)((top == GSR_TOP_SET ? rs_centred(v, 400) : top) + (int32_t)((20u + i) * 400u / 64u));
+            p[n].y0 = (int16_t)(h + 1u + i % 3u);       /* texel 20 + i's first row, + 1 to 3 */
+            p[n].y1 = (int16_t)(p[n].y0 + 1 + (int16_t)(i / 3u % 3u));
+            ++n;
+        }
+        rs_run(&p[n], 300, 2, 120, 3, v->texh, 0, 64, 20);  /* y1 at y0, below it, both past the view, y0 under 0 */
+        p[n].y0 = 50;
+        p[n++].y1 = 50;
+        rs_run(&p[n], 302, 2, 120, 4, v->texh, 0, 64, 20);
+        p[n].y0 = 90;
+        p[n++].y1 = 40;
+        rs_run(&p[n], 304, 2, 120, 5, v->texh, 0, 64, 20);
+        p[n].y0 = 300;
+        p[n++].y1 = 400;
+        rs_run(&p[n], 306, 2, 120, 6, v->texh, 0, 64, 20);
+        p[n].y0 = -32767 - 1;
+        p[n++].y1 = 60;
+        rs_run(&p[n], 308, 2, 120, 7, v->texh, 0, 64, 20);
+        p[n].y0 = -5;
+        p[n++].y1 = -1;
+        return n;
+    }
     if (k == 6) {               /* the edges: off both sides, above and below the view, t0 = t1, h 0, 1 and past hmax */
         rs_run(&p[n++], -32768L, 32770u, 90, 7, v->texh, 0, 64, GSR_TOP_SET);
         rs_run(&p[n++], 316, 100, 300, 9, v->texh, 10, 50, -20);
@@ -173,7 +254,12 @@ static uint16_t rs_runs(uint16_t k, uint32_t seed, struct gsr_run *p)
             }
             top = (r >> 24) % 3u == 0 ? GSR_TOP_SET
                 : (int32_t)(sc_next(&st) % (v->height + 2ul * h + 1ul)) - (int32_t)h;
-            rs_run(&p[i++], x, w, h, sc_next(&st) % ncols, v->texh, a, b, top);
+            rs_run(&p[i], x, w, h, sc_next(&st) % ncols, v->texh, a, b, top);
+            if ((r >> 26) % 4u == 0) {                  /* clipped to rows, some of the view's or none */
+                p[i].y0 = (int16_t)(sc_next(&st) % (v->height + 20ul)) - 10;
+                p[i].y1 = (int16_t)(sc_next(&st) % (v->height + 20ul)) - 10;
+            }
+            ++i;
         }
     }
     return n;

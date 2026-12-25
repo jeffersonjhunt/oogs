@@ -175,9 +175,9 @@ unsigned gs__gsr_rtab(uint8_t *out, unsigned pitch, unsigned vh, unsigned rule, 
 }
 
 void gsr_run_ref(uint8_t *dest, unsigned pitch, const uint8_t *tex, unsigned texh, unsigned h, unsigned vh, int top,
-                 unsigned t0, unsigned t1)
+                 unsigned t0, unsigned t1, int y0, int y1)
 {
-    long y, r, a, b;
+    long y, r, a, b, lo = y0 < 0 ? 0 : y0 > (long)vh ? (long)vh : y0, hi = y1 < 0 ? 0 : y1 > (long)vh ? (long)vh : y1;
 
     if (!h || !texh || t0 >= t1 || t1 > texh)
         return;
@@ -185,7 +185,7 @@ void gsr_run_ref(uint8_t *dest, unsigned pitch, const uint8_t *tex, unsigned tex
     b = (long)((unsigned long)t1 * h / texh);
     for (r = a; r < b; ++r) {
         y = (long)top + r;
-        if (y < 0 || y >= (long)vh)
+        if (y < lo || y >= hi)
             continue;
         dest[(unsigned long)y * pitch] = tex[(unsigned)(((unsigned long)texh * (unsigned long)r + texh - 1u) / h)];
     }

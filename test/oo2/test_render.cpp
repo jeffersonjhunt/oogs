@@ -191,7 +191,7 @@ namespace
 
     /// Run scene k drawn on the host by gsr_run_ref (and scene 0's walls after by gsr_col_ref), and the pixels the
     /// runs and walls cover, counted apart from the references: each run's rows (t0 h) / texh to (t1 h) / texh, at
-    /// top + row, in the view and its columns.
+    /// top + row, in its rows y0 to y1 of the view and in the view's columns.
     Expect rtwin(unsigned k, uint32_t s, uint32_t surface_bytes)
     {
         const sc_view &v = rs_views[k];
@@ -217,9 +217,10 @@ namespace
                 e.heights.insert(h);
             for (long x = from; x < to; ++x)
             {
-                gsr_run_ref(&e.frame[base + x], pitch, &tex[r.tex], v.texh, h, v.height, int(top), r.t0, r.t1);
+                gsr_run_ref(&e.frame[base + x], pitch, &tex[r.tex], v.texh, h, v.height, int(top), r.t0, r.t1, r.y0,
+                            r.y1);
                 for (long row = long(r.t0) * h / v.texh; row < long(r.t1) * h / v.texh; ++row)
-                    if (top + row >= 0 && top + row < long(v.height))
+                    if (top + row >= std::max<long>(r.y0, 0) && top + row < std::min<long>(r.y1, v.height))
                         covered[size_t(top + row) * v.width + x] = 1;
             }
         }
@@ -428,8 +429,25 @@ TEST(gsr_refuses_what_it_cant_draw_and_gives_its_memory_back)
     CHECK(m.value("runs table bytes") == 1);
     CHECK(m.value("runs tables made") == 40);
     CHECK(m.value("runs given back") == 1);
+    // memory run out, the set's blocks full: a run at a height made drawn, the next one's table (or its scaler too)
+    // not made, GS_E_NOMEM; and with the memory back the same runs drawn
+    CHECK(m.value("runs nomem fill") == GSE_NOMEM);
+    CHECK(m.value("runs nomem filled") == 1);       // some run of the 98 had no room
     CHECK(m.value("runs nomem") == GSE_NOMEM);
+    CHECK(m.value("runs nomem posts") == 1);
+    CHECK(m.value("runs nomem first") == 100);
+    CHECK(m.value("runs nomem second") == 0);
+    CHECK(m.value("runs nomem tables") == 1);       // no table made
+    CHECK(m.value("runs nomem scaler") == GSE_NOMEM);
+    CHECK(m.value("runs nomem scaler posts") == 1);
+    CHECK(m.value("runs nomem scaler first") == 100);
+    CHECK(m.value("runs nomem scaler second") == 0);
+    CHECK(m.value("runs nomem heights") == 1);      // no scaler made
     CHECK(m.value("runs after nomem") == 0);
+    CHECK(m.value("runs after nomem posts") == 3);
+    CHECK(m.value("runs after nomem tables") == 2);
+    CHECK(m.value("runs after nomem heights") == 1);
+    CHECK(m.value("runs after nomem pixels") == 100 + m.value("runs nomem second h") + 200);
     CHECK(m.value("tex last") == 0);               // the texture's last column is in it
     CHECK(m.value("last drawn") == 1);
     CHECK(m.value("path card") == GSE_UNSUPP);

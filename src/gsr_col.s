@@ -288,20 +288,25 @@ exit:   pha
 
 ; ---- the run walk: gs__gsr_rwalk -------------------------------------------------------------------------------------
 ;
-; unsigned gs__gsr_rwalk(struct gs__gsr_job *j): gsr_runs's walk, the job in A and X as the post walk's. For each run:
-; its texture column checked and put in r0, as a post's; t0 and t1 checked (t0 = t1: nothing drawn); its columns
-; clipped to the view's width; its height taken to an even one; the scaler and the run table for that height looked up
-; (each made in C the first time); its top row (the run's own, or the set's for GSR_TOP_SET); its rows, texel t0's
-; first to texel t1's first (the run table's rf[]), clipped to the view's rows. Then:
+; unsigned gs__gsr_rwalk(struct gs__gsr_job *j): gsr_runs's walk, the job in A and X as the post walk's. The job's
+; fields it reads are copied to its own words on the stack at the start. For each run: t0 and t1 checked (t0 = t1:
+; nothing drawn); then, unless its x, w, h, tex and top are the last run's (the same post again: what follows is kept
+; from that run), its texture column checked and put in r0, as a post's; its columns clipped to the view's width; its
+; height taken to an even one; the scaler and the run table for that height looked up (each made in C the first time;
+; what the walk reads of them kept while the height repeats); its top row (the run's own, or the set's for
+; GSR_TOP_SET). Its rows, texel t0's first to texel t1's first (the run table's rf[]), clipped to the view's rows y0 to
+; y1 (each taken to the view). Then those of them among the scaler's own rows (R0 to R1) go the fast way, and any
+; others, above them or below, the plain way:
 ;
-;   the fast way, when those rows are the scaler's own (R0 to R1): DBR and X put where the scaler's stores, made for the
-;   set's placement, land on the run's rows (the view's top left, plus x, plus the run's first row's offset, less the
-;   scaler's operand for that row: a 24-bit sum, the 65816's indexed store carrying into the next bank); the byte at
-;   the start of the row after the run's last made an RTL; and for each column Y and A loaded with the first row's
-;   texel and the scaler entered at that row's store. The byte put back after.
+;   the fast way: DBR and X put where the scaler's stores, made for the set's placement, land on the run's rows (the
+;   view's top left, plus x, plus (top - the set's top) * pitch: a 24-bit sum, the 65816's indexed store carrying into
+;   the next bank; kept while the height and top repeat, and no sum at all for the set's own top); the byte at the
+;   start of the row after the last made an RTL (unless that row is R1, where the scaler's own RTL is); and for each
+;   column Y and A loaded with the first row's texel and the scaler entered at that row's store. The byte put back.
 ;
-;   the plain way, otherwise (rows the scaler hasn't: a post taller than the set's view, placed off its centring): each
-;   row's texel from the run table's tex[] and stored through a pointer, a row at a time.
+;   the plain way (rows the scaler hasn't: a post taller than the set's view, placed off its centring): DBR the view's
+;   bank and X a column's address in it, each row's texel from the run table's tex[] and stored at X, X stepped by the
+;   pitch.
 ;
 ; Returns as the post walk does, J_DONE the runs walked before an error. r4-r7 used and put back.
 
@@ -315,14 +320,16 @@ J_TEXH   = 44
 J_PITCH  = 46
 J_PDBR   = 48
 
-R_X      = 0                    ; struct gsr_run, 16 bytes
+R_X      = 0                    ; struct gsr_run, 20 bytes
 R_W      = 2
 R_H      = 4
 R_TEX    = 6
 R_T0     = 10
 R_T1     = 12
 R_TOP    = 14
-R_SIZE   = 16
+R_Y0     = 16
+R_Y1     = 18
+R_SIZE   = 20
 
 RT_R0    = 0                    ; a run table, gsr_gen.h's
 RT_R1    = 2
@@ -331,19 +338,58 @@ RT_OTEX  = 6
 RT_OOFF  = 8
 RT_RF    = 10
 
-L_A      = 1                    ; the walk's own words on the stack, from S + 1
-L_B      = 3                    ; the run's rows: its first, and the one after its last (the post's rows)
+L_A      = 1                    ; the walk's own words on the stack, from S + 1: the run's rows, its first and the one
+L_B      = 3                    ;   after its last (the post's rows); the fast way's, once it is split
 L_TOP    = 5                    ; its top row in the view
 L_W      = 7                    ; its columns
 L_BLO    = 9                    ; the fast way's X (or the plain way's first address), low word
 L_BHI    = 11                   ;   and its bank
-L_PRE    = 13                   ; the fast way's first texel; the plain way's index of tex[] at the first row
-L_PAT    = 15                   ; the patched byte's address (in the scaler's bank)
-L_SAV    = 17                   ; the byte it was
-L_ROWS   = 19                   ; the plain way's rows
-L_PITCH  = 21
-L_H2     = 23                   ; 2h
-FRAME    = 24
+L_PAT    = 13                   ; the patched byte's address (in the scaler's bank)
+L_SAV    = 15                   ; the byte it was
+L_PITCH  = 17
+L_H2     = 19                   ; 2h
+L_X      = 21                   ; its first column, clipped
+L_PA     = 23                   ; rows for the plain way: the first and how many (0: none)
+L_PN     = 25
+L_QA     = 27                   ;   and a second part, below the scaler's (0: none)
+L_QN     = 29
+L_LO     = 31                   ; y0 and y1, taken to the view
+L_HI     = 33
+L_TEXLO  = 35                   ; the job's, copied at the start
+L_TEXHI  = 37
+L_TLIMLO = 39
+L_TLIMHI = 41
+L_BLIM   = 43
+L_TEXH   = 45
+L_WIDTH  = 47
+L_HMAX   = 49
+L_VH     = 51
+L_BASE   = 53
+L_BANK   = 55
+L_VRLO   = 57
+L_VRHI   = 59
+L_RTLO   = 61
+L_RTHI   = 63
+C_H2     = 65                   ; the height looked up last (2h, 0 none): r1 its run table, and of it
+C_SLO    = 67                   ;   its scaler: the entry (its address less one) and bank
+C_SBK    = 69
+C_R0     = 71                   ;   the run table's R0, R1 and the set's top
+C_R1     = 73
+C_STOP   = 75
+C_OTEX   = 77                   ;   tex[]'s offset in it, and off[]'s less 2 R0
+C_OFFB   = 79
+D_H2     = 81                   ; the last X base made by a sum (2h and top, D_H2 0 none), and its low word and bank
+D_TOP    = 83
+D_XLO    = 85
+D_XBK    = 87
+K_OK     = 89                   ; the last run's post, if K_OK: x, w, h, tex and top as the run had them
+K_X      = 91
+K_W      = 93
+K_H      = 95
+K_TLO    = 97
+K_THI    = 99
+K_TOP    = 101
+FRAME    = 102
 
 ; Call a maker in C, fn(set, h), with r0-r3 kept and the program's data bank: Y 2h in and out, A the error (Z if 0).
 .macro  MAKE fn
@@ -397,6 +443,21 @@ FRAME    = 24
         txa
 .endmacro
 
+; A job's word to the walk's own.
+.macro  COPY jf, lf
+        ldy     #jf
+        lda     [r6],y
+        sta     lf,s
+.endmacro
+
+; The run's word at rf against the last run's at kf: on to rpost if they differ.
+.macro  SAME rf, kf
+        ldy     #rf
+        lda     [r4],y
+        cmp     kf,s
+        bne     rpost
+.endmacro
+
 _gs__gsr_rwalk:
         pei     (r4+2)
         pei     (r4)
@@ -422,9 +483,26 @@ _gs__gsr_rwalk:
         sec
         sbc     #FRAME
         tcs
-        ldy     #J_PITCH
-        lda     [r6],y
-        sta     L_PITCH,s
+        COPY    J_PITCH, L_PITCH
+        COPY    J_TEX, L_TEXLO
+        COPY    J_TEX+2, L_TEXHI
+        COPY    J_TEXLIM, L_TLIMLO
+        COPY    J_TEXLIM+2, L_TLIMHI
+        COPY    J_BANKLIM, L_BLIM
+        COPY    J_TEXH, L_TEXH
+        COPY    J_WIDTH, L_WIDTH
+        COPY    J_HMAX, L_HMAX
+        COPY    J_VH, L_VH
+        COPY    J_BASE, L_BASE
+        COPY    J_BANK, L_BANK
+        COPY    J_VROW, L_VRLO
+        COPY    J_VROW+2, L_VRHI
+        COPY    J_RTBL, L_RTLO
+        COPY    J_RTBL+2, L_RTHI
+        lda     #0
+        sta     C_H2,s
+        sta     D_H2,s
+        sta     K_OK,s
         ldy     #J_LIST
         lda     [r6],y
         sta     z:r4
@@ -446,47 +524,54 @@ _gs__gsr_rwalk:
 rbad:   lda     #E_BADARG
         jmp     rexit
 
-run:    ldy     #R_TEX+2        ; the texture column, as a post's
+run:    ldy     #R_T1           ; t1 at most texh, t0 at most t1
         lda     [r4],y
-        ldy     #J_TEXLIM+2
-        cmp     [r6],y
+        cmp     L_TEXH,s
+        beq     :+
+        bcs     rbad
+:       sta     z:r2
+        ldy     #R_T0
+        lda     [r4],y
+        cmp     z:r2
+        bcc     :+
+        bne     rbad
+        jmp     rnext           ; t0 = t1: nothing
+:       lda     K_OK,s          ; the last run's post again: its column, height and top as they were
+        beq     rpost
+        SAME    R_X, K_X
+        SAME    R_TEX, K_TLO
+        SAME    R_TEX+2, K_THI
+        SAME    R_W, K_W
+        SAME    R_H, K_H
+        SAME    R_TOP, K_TOP
+        jmp     rrows
+
+rpost:  lda     #0              ; (r0 and the rest about to change)
+        sta     K_OK,s
+        ldy     #R_TEX+2        ; the texture column, as a post's
+        lda     [r4],y
+        cmp     L_TLIMHI,s
         bcc     :+
         bne     rbad
         ldy     #R_TEX
         lda     [r4],y
-        ldy     #J_TEXLIM
-        cmp     [r6],y
+        cmp     L_TLIMLO,s
         beq     :+
         bcs     rbad
 :       ldy     #R_TEX
         lda     [r4],y
-        ldy     #J_TEX
         clc
-        adc     [r6],y
+        adc     L_TEXLO,s
         sta     z:r0
         ldy     #R_TEX+2
         lda     [r4],y
-        ldy     #J_TEX+2
-        adc     [r6],y
+        adc     L_TEXHI,s
         sta     z:r0+2
         lda     z:r0
-        ldy     #J_BANKLIM
-        cmp     [r6],y
+        cmp     L_BLIM,s
         beq     :+
-        bcs     rbad
-:       ldy     #R_T1           ; t1 at most texh, t0 at most t1
-        lda     [r4],y
-        ldy     #J_TEXH
-        cmp     [r6],y
-        beq     :+
-        bcs     rbad
-:       ldy     #R_T0
-        lda     [r4],y
-        ldy     #R_T1
-        cmp     [r4],y
         bcc     :+
-        bne     rbad
-        jmp     rnext           ; t0 = t1: nothing
+        jmp     rbad
 :
         ldy     #R_W            ; the columns, as a post's: x to x + w, clipped to 0 and the width
         lda     [r4],y
@@ -504,14 +589,13 @@ run:    ldy     #R_TEX+2        ; the texture column, as a post's
         jmp     rnext
 :       sta     z:r2
         lda     #0
-rxpos:  ldy     #J_WIDTH
-        cmp     [r6],y
+rxpos:  cmp     L_WIDTH,s
         bcc     :+
         jmp     rnext
-:       sta     z:r7+2          ; x
+:       sta     L_X,s
         eor     #$FFFF
         sec
-        adc     [r6],y
+        adc     L_WIDTH,s
         cmp     z:r2
         bcs     :+
         sta     z:r2
@@ -523,12 +607,14 @@ rxpos:  ldy     #J_WIDTH
         and     #$FFFE
         bne     :+
         lda     #2
-:       ldy     #J_HMAX
-        cmp     [r6],y
+:       cmp     L_HMAX,s
         bcc     :+
-        lda     [r6],y
+        lda     L_HMAX,s
 :       asl     a
         sta     L_H2,s
+        cmp     C_H2,s
+        bne     slook
+        jmp     rtop            ; the height looked up last: r1 and what's kept are its
 
 slook:  lda     L_H2,s          ; the scaler
         tay
@@ -544,13 +630,13 @@ slook:  lda     L_H2,s          ; the scaler
         MAKE    _gs__gsr_make
         beq     slook
         jmp     rexit
-:       sta     z:r3+2
+:       sta     C_SBK,s
+        lda     z:r3
+        sta     C_SLO,s
 
-rlook:  ldy     #J_RTBL         ; the run table
-        lda     [r6],y
+rlook:  lda     L_RTLO,s        ; the run table
         sta     z:r1
-        ldy     #J_RTBL+2
-        lda     [r6],y
+        lda     L_RTHI,s
         sta     z:r1+2
         lda     L_H2,s
         tay
@@ -569,15 +655,54 @@ rlook:  ldy     #J_RTBL         ; the run table
 :       sta     z:r1+2
         lda     z:r2
         sta     z:r1
-
-        ldy     #R_TOP          ; the top row: the run's, or the set's
-        lda     [r4],y
-        cmp     #$8000
-        bne     :+
+        ldy     #RT_R0          ; what the walk reads of it, kept
+        lda     [r1],y
+        sta     C_R0,s
+        ldy     #RT_R1
+        lda     [r1],y
+        sta     C_R1,s
         ldy     #RT_TOP
         lda     [r1],y
+        sta     C_STOP,s
+        ldy     #RT_OTEX
+        lda     [r1],y
+        sta     C_OTEX,s
+        lda     C_R0,s          ; off[]'s offset less 2 R0: off[row - R0] at C_OFFB + 2 row
+        asl     a
+        eor     #$FFFF
+        sec
+        ldy     #RT_OOFF
+        adc     [r1],y
+        sta     C_OFFB,s
+        lda     L_H2,s
+        sta     C_H2,s
+
+rtop:   ldy     #R_TOP          ; the top row: the run's, or the set's
+        lda     [r4],y
+        sta     K_TOP,s
+        cmp     #$8000
+        bne     :+
+        lda     C_STOP,s
 :       sta     L_TOP,s
-        ldy     #R_T0           ; the rows: rf[t0] to rf[t1]
+        ldy     #R_X            ; this run's post, for the next run
+        lda     [r4],y
+        sta     K_X,s
+        ldy     #R_W
+        lda     [r4],y
+        sta     K_W,s
+        ldy     #R_H
+        lda     [r4],y
+        sta     K_H,s
+        ldy     #R_TEX
+        lda     [r4],y
+        sta     K_TLO,s
+        ldy     #R_TEX+2
+        lda     [r4],y
+        sta     K_THI,s
+        lda     #1
+        sta     K_OK,s
+
+rrows:  ldy     #R_T0           ; the rows: rf[t0] to rf[t1]
         lda     [r4],y
         asl     a
         adc     #RT_RF
@@ -591,80 +716,121 @@ rlook:  ldy     #J_RTBL         ; the run table
         tay
         lda     [r1],y
         sta     L_B,s
-        lda     L_TOP,s         ; clipped to the view: top + a at least 0, top + b at most vh
-        bpl     rtpos
-        eor     #$FFFF          ; -top
-        inc     a
-        cmp     L_A,s
+        ldy     #R_Y0           ; y0 and y1, taken to 0 to vh
+        lda     [r4],y
+        bpl     :+
+        lda     #0
+:       cmp     L_VH,s
         bcc     :+
-        sta     L_A,s
-:       lda     L_TOP,s
-        eor     #$FFFF
-        inc     a
-        clc
-        ldy     #J_VH
-        adc     [r6],y          ; vh - top
-        bra     rlim
-rtpos:  ldy     #J_VH
-        cmp     [r6],y
+        lda     L_VH,s
+:       sta     L_LO,s
+        ldy     #R_Y1
+        lda     [r4],y
+        bpl     :+
+        lda     #0
+:       cmp     L_VH,s
         bcc     :+
-        jmp     rnext           ; at or below the view's last row
-:       eor     #$FFFF
+        lda     L_VH,s
+:       sta     L_HI,s
+        lda     L_TOP,s         ; clipped to them: top + a at least y0, top + b at most y1
+        bmi     rtlo            ; (top below 0: below y0 too)
+        cmp     L_HI,s
+        bcc     :+
+        jmp     rnext           ; at or below y1
+:       cmp     L_LO,s
+        bcs     rthi
+rtlo:   lda     L_LO,s          ; y0 - top: the run's first row at least that
         sec
-        adc     [r6],y          ; vh - top
-rlim:   cmp     L_B,s
+        sbc     L_TOP,s
+        cmp     L_A,s
+        bcc     rthi
+        sta     L_A,s
+rthi:   lda     L_HI,s          ; y1 - top (more than 0: top is above y1)
+        sec
+        sbc     L_TOP,s
+        cmp     L_B,s
         bcs     :+
         sta     L_B,s
 :       lda     L_A,s
         cmp     L_B,s
         bcc     :+
-        jmp     rnext           ; no row in the view
+        jmp     rnext           ; no row left
 :
-        ldy     #J_VROW         ; r2: the view's row offsets
-        lda     [r6],y
-        sta     z:r2
-        ldy     #J_VROW+2
-        lda     [r6],y
-        sta     z:r2+2
-        ldy     #RT_R0          ; the scaler's rows, R0 to R1: the fast way if the run's are among them
-        lda     [r1],y
-        cmp     L_A,s
-        beq     :+
+        sta     L_PA,s          ; split: the scaler's rows, max(a, R0) to min(b, R1), the fast way; the rest plain
+        cmp     C_R0,s
+        bcs     :+
+        lda     C_R0,s
+:       sta     z:r2            ; max(a, R0)
+        lda     L_B,s
+        cmp     C_R1,s
         bcc     :+
-        jmp     rplain
-:       ldy     #RT_R1
-        lda     [r1],y
-        cmp     L_B,s
-        bcs     rfast
+        lda     C_R1,s
+:       sta     z:r2+2          ; min(b, R1)
+        cmp     z:r2
+        beq     rallp
+        bcc     rallp
+        sta     L_QA,s          ; below the scaler's: min(b, R1) to b
+        eor     #$FFFF
+        sec
+        adc     L_B,s
+        sta     L_QN,s
+        lda     z:r2            ; above them: a to max(a, R0)
+        sec
+        sbc     L_A,s
+        sta     L_PN,s
+        lda     z:r2
+        sta     L_A,s
+        lda     z:r2+2
+        sta     L_B,s
+        bra     rfast
+rallp:  lda     L_B,s           ; none of the scaler's: all the plain way
+        sec
+        sbc     L_A,s
+        sta     L_PN,s
+        lda     #0
+        sta     L_QN,s
         jmp     rplain
 
 ; ---- the fast way --------------------------------------------------------------------------------------------------
 
-rfast:  lda     L_TOP,s         ; vrow[top + a]: the run's first row's offset in the view
+rfast:  lda     L_TOP,s         ; X's base: the view's top left + (top - the set's top) * pitch, 24 bits, X its bank
+        cmp     C_STOP,s
+        bne     :+
+        lda     L_BANK,s        ; the set's top: the view's top left
+        tax
+        lda     L_BASE,s
+        bra     rxadd
+:       cmp     D_TOP,s
+        bne     rdelta
+        lda     C_H2,s
+        cmp     D_H2,s
+        bne     rdelta
+        lda     D_XBK,s         ; the last sum's height and top
+        tax
+        lda     D_XLO,s
+        bra     rxadd
+rdelta: lda     L_VRLO,s        ; vrow[top + a] - vrow[a + the set's top]
+        sta     z:r2
+        lda     L_VRHI,s
+        sta     z:r2+2
+        lda     L_TOP,s
         clc
         adc     L_A,s
         asl     a
         tay
         lda     [r2],y
         sta     L_BLO,s
-        ldy     #RT_TOP         ; vrow[a + the set's top]: the scaler's operand at that row
-        lda     [r1],y
+        lda     C_STOP,s
         clc
         adc     L_A,s
         asl     a
         tay
         lda     [r2],y
         sta     L_BHI,s
-        ldy     #J_BANK         ; the view's top left + x + the first + the operand's less: 24 bits, X the bank
-        lda     [r6],y
+        lda     L_BANK,s
         tax
-        lda     z:r7+2
+        lda     L_BASE,s
         clc
-        ldy     #J_BASE
-        adc     [r6],y
-        bcc     :+
-        inx
-:       clc
         adc     L_BLO,s
         bcc     :+
         inx
@@ -672,51 +838,48 @@ rfast:  lda     L_TOP,s         ; vrow[top + a]: the run's first row's offset in
         sbc     L_BHI,s
         bcs     :+
         dex
+:       sta     D_XLO,s
+        txa
+        sta     D_XBK,s
+        lda     L_TOP,s
+        sta     D_TOP,s
+        lda     C_H2,s
+        sta     D_H2,s
+        lda     D_XLO,s
+rxadd:  clc                     ; + x
+        adc     L_X,s
+        bcc     :+
+        inx
 :       sta     L_BLO,s
         txa
         sta     L_BHI,s
 
-        ldy     #RT_OOFF        ; r2: off[]'s offset in the run table
-        lda     [r1],y
-        sta     z:r2
-        lda     L_B,s           ; the patch: the first byte of row b, at the scaler + off[b - R0]
-        sec
-        ldy     #RT_R0
-        sbc     [r1],y
-        asl     a
-        clc
-        adc     z:r2
-        tay
-        lda     [r1],y
-        sec                     ; (+1: r3 is the scaler's address less one)
-        adc     z:r3
-        sta     L_PAT,s
         lda     L_A,s           ; the entry: row a's store, at off[a + 1 - R0] - 3
-        sec
-        ldy     #RT_R0
-        sbc     [r1],y
-        inc     a
         asl     a
-        clc
-        adc     z:r2
+        adc     C_OFFB,s
         tay
+        iny
+        iny
         lda     [r1],y
+        clc
+        adc     C_SLO,s
         sec
         sbc     #3
-        clc
-        adc     z:r3
         sta     z:r3
-        ldy     #RT_OTEX        ; row a's texel
-        lda     [r1],y
-        clc
-        adc     L_A,s
+        lda     C_SBK,s
+        sta     z:r3+2
+        lda     L_B,s           ; the patch, unless b is R1 (the scaler's own RTL): row b's first byte, off[b - R0]
+        cmp     C_R1,s
+        beq     rnopat
+        asl     a
+        adc     C_OFFB,s
         tay
         lda     [r1],y
-        and     #$00FF
-        sta     L_PRE,s
-        lda     L_PAT,s         ; the RTL put in, the byte kept
+        sec                     ; (+1: the entry is the scaler's address less one)
+        adc     C_SLO,s
+        sta     L_PAT,s
         sta     z:r2
-        lda     z:r3+2
+        lda     C_SBK,s
         sta     z:r2+2
         sep     #$20
         .a8
@@ -726,7 +889,12 @@ rfast:  lda     L_TOP,s         ; vrow[top + a]: the run's first row's offset in
         sta     [r2]
         rep     #$20
         .a16
-        lda     L_PRE,s
+rnopat: lda     L_A,s           ; row a's texel
+        clc
+        adc     C_OTEX,s
+        tay
+        lda     [r1],y
+        and     #$00FF
         sta     z:r2
         lda     L_W,s
         sta     z:r7+2
@@ -760,9 +928,12 @@ fret:   inx
         bne     fcol
         rep     #$20
         .a16
-        lda     L_PAT,s         ; the byte put back
+        lda     L_B,s           ; the byte put back
+        cmp     C_R1,s
+        beq     rmore
+        lda     L_PAT,s
         sta     z:r2
-        lda     z:r3+2
+        lda     C_SBK,s
         sta     z:r2+2
         sep     #$20
         .a8
@@ -770,80 +941,84 @@ fret:   inx
         sta     [r2]
         rep     #$20
         .a16
-        jmp     rnext
 
 ; ---- the plain way -------------------------------------------------------------------------------------------------
 
-rplain: lda     L_TOP,s         ; the first address: the view's top left + x + vrow[top + a]
+rmore:  lda     L_PN,s          ; rows left for it: above the scaler's, then below
+        bne     rplain
+        lda     L_QN,s
+        bne     :+
+        jmp     rnext
+:       sta     L_PN,s
+        lda     L_QA,s
+        sta     L_PA,s
+        lda     #0
+        sta     L_QN,s
+rplain: lda     L_VRLO,s        ; the first address in the view's bank: its top left + x + vrow[top + pa]
+        sta     z:r2
+        lda     L_VRHI,s
+        sta     z:r2+2
+        lda     L_TOP,s
         clc
-        adc     L_A,s
+        adc     L_PA,s
         asl     a
         tay
         lda     [r2],y
+        clc
+        adc     L_BASE,s
+        clc
+        adc     L_X,s
         sta     L_BLO,s
-        ldy     #J_BANK
-        lda     [r6],y
-        tax
-        lda     z:r7+2
+        lda     z:r1            ; r2: tex[pa], in the run table
         clc
-        ldy     #J_BASE
-        adc     [r6],y
-        bcc     :+
-        inx
-:       clc
-        adc     L_BLO,s
-        bcc     :+
-        inx
-:       sta     L_BLO,s
-        txa
-        sta     L_BHI,s
-        lda     L_B,s
-        sec
-        sbc     L_A,s
-        sta     L_ROWS,s
-        ldy     #RT_OTEX
-        lda     [r1],y
+        adc     C_OTEX,s
         clc
-        adc     L_A,s
-        sta     L_PRE,s
+        adc     L_PA,s
+        sta     z:r2
+        lda     z:r1+2
+        sta     z:r2+2
+        lda     L_PITCH,s       ; r3: the pitch, and the rows
+        sta     z:r3
+        lda     L_PN,s
+        sta     z:r3+2
+        lda     #0
+        sta     L_PN,s
         lda     L_W,s
         sta     z:r7+2
+        sep     #$20
+        .a8
+        lda     L_BANK,s
+        pha
+        plb
+        rep     #$20
+        .a16
 pcol:   lda     L_BLO,s
-        sta     z:r3
-        lda     L_BHI,s
-        sta     z:r3+2
-        lda     L_PRE,s
-        sta     z:r2
-        lda     L_ROWS,s
-        sta     z:r2+2
-prow:   ldy     z:r2            ; the row's texel
-        lda     [r1],y
+        tax
+        ldy     #0
+        clc                     ; (and after, cpy's: Y below the rows)
+prow:   phy
+        lda     [r2],y          ; the row's texel
         and     #$00FF
         tay
         sep     #$20
         .a8
         lda     [r0],y
-        sta     [r3]
+        sta     a:0,x
         rep     #$20
         .a16
-        lda     z:r3
-        clc
-        adc     L_PITCH,s
-        sta     z:r3
-        bcc     :+
-        inc     z:r3+2
-:       inc     z:r2
-        dec     z:r2+2
+        txa
+        adc     z:r3
+        tax
+        ply
+        iny
+        cpy     z:r3+2
         bne     prow
         lda     L_BLO,s         ; the next column
         inc     a
         sta     L_BLO,s
-        bne     :+
-        lda     L_BHI,s
-        inc     a
-        sta     L_BHI,s
-:       dec     z:r7+2
+        dec     z:r7+2
         bne     pcol
+        jmp     rmore
 
 rnext:  lda     z:r4            ; the next run
         clc

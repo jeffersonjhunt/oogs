@@ -424,6 +424,8 @@ static void one_run(struct gsr_run *r, int x, unsigned w, unsigned h, uint32_t t
     r->t0 = (uint16_t)t0;
     r->t1 = (uint16_t)t1;
     r->top = (int16_t)top;
+    r->y0 = 0;                  /* the view's rows, all of them (its height: 200) */
+    r->y1 = 200;
 }
 
 static unsigned col_pixels(uint32_t ram, unsigned x)    /* the pixels drawn in a column of the frame in memory */
@@ -691,13 +693,55 @@ static void errors(void)
     sayn("runs tables made", in.tables);
     check("close", gsr_close(set));
     sayn("runs given back", mem_free_pages() == before);
+    /* memory run out with a set's run tables made (one run drawn first) and its blocks full: the scalers of heights
+     * 2 to 196 made, then run tables for them until one has no room. Then a run at a height made and one whose table
+     * can't be made: the first drawn, GS_E_NOMEM; a run at a height made and one whose scaler can't be made either
+     * (200: a scaler of 200 rows, larger than any table of 196 or less): the same, no scaler made. Memory given back,
+     * all three drawn. */
     check("open", gsr_open(&good, &set));
     one_run(&runl[0], 3, 1, 100, 0, 0, 64, GSR_TOP_SET);
-    check("draw", gsr_cols(set, tex, posts, 1));    /* (the scaler made: the run table alone is then to make) */
+    check("draw", gsr_runs(set, tex, runl, 1));
+    for (i = 0; i < 98u; ++i)
+        one_post(&posts[i], 100 + (int)i, 1, 2u + 2u * i, 64u * i);
+    check("draw", gsr_cols(set, tex, posts, 98));
+    for (i = 0; i < 98u; ++i)
+        one_run(&runl[i], 100 + (int)i, 1, 2u + 2u * i, 64u * i, 0, 64, GSR_TOP_SET);
     e = hog();
-    sayn("runs nomem", gsr_runs(set, tex, runl, 1));
+    n0 = gsr_runs(set, tex, runl, 98);
+    in.len = sizeof in;
+    check("info", gsr_info(set, &in));
+    sayn("runs nomem fill", n0);
+    sayn("runs nomem filled", in.posts < 98u);
+    q = in.posts;                       /* the run whose table had no room */
+    sayn("runs nomem second h", 2u + 2u * (unsigned)q);
+    n1 = in.tables;
+    two = in.heights;
+    one_run(&runl[0], 300, 1, 100, 0, 0, 64, GSR_TOP_SET);
+    one_run(&runl[1], 301, 1, 2u + 2u * (unsigned)q, 64u * q, 0, 64, GSR_TOP_SET);
+    sayn("runs nomem", gsr_runs(set, tex, runl, 2));
+    check("info", gsr_info(set, &in));
+    sayn("runs nomem posts", in.posts);
+    sayn("runs nomem first", col_pixels(ram, 300));
+    sayn("runs nomem second", col_pixels(ram, 301));
+    sayn("runs nomem tables", in.tables == n1);
+    one_run(&runl[0], 302, 1, 100, 0, 0, 64, GSR_TOP_SET);
+    one_run(&runl[1], 303, 1, 200, 64, 0, 64, GSR_TOP_SET);
+    sayn("runs nomem scaler", gsr_runs(set, tex, runl, 2));
+    check("info", gsr_info(set, &in));
+    sayn("runs nomem scaler posts", in.posts);
+    sayn("runs nomem scaler first", col_pixels(ram, 302));
+    sayn("runs nomem scaler second", col_pixels(ram, 303));
+    sayn("runs nomem heights", in.heights == two);
     unhog(e);
-    sayn("runs after nomem", gsr_runs(set, tex, runl, 1));
+    one_run(&runl[0], 304, 1, 100, 0, 0, 64, GSR_TOP_SET);
+    one_run(&runl[1], 301, 1, 2u + 2u * (unsigned)q, 64u * q, 0, 64, GSR_TOP_SET);
+    one_run(&runl[2], 303, 1, 200, 64, 0, 64, GSR_TOP_SET);
+    sayn("runs after nomem", gsr_runs(set, tex, runl, 3));
+    check("info", gsr_info(set, &in));
+    sayn("runs after nomem posts", in.posts);
+    sayn("runs after nomem tables", in.tables - n1);
+    sayn("runs after nomem heights", in.heights - two);
+    sayn("runs after nomem pixels", col_pixels(ram, 304) + col_pixels(ram, 301) + col_pixels(ram, 303));
     check("close", gsr_close(set));
 
     /* 8 sets at most */

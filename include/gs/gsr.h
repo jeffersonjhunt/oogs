@@ -152,11 +152,14 @@ unsigned gsr_path(unsigned path);
 
 /* A run: gsr_col's post (its first 10 bytes are one: x, w, h, tex), of which only texels t0 to t1 - 1 are drawn, at
  * the rows the whole post of height h would give them, with the post's top row (its texel 0's first row) at the
- * view's row `top`, or at the set's centring when top is GSR_TOP_SET. 16 bytes. A list's element, as gsr_col is: no
- * len (the call's n says the list's length; a later kind of run is a later call).
+ * view's row `top`, or at the set's centring when top is GSR_TOP_SET, and only in the view's rows y0 to y1 - 1. 20
+ * bytes. A list's element, as gsr_col is: no len (the call's n says the list's length; a later kind of run is a later
+ * call).
  *
  * Its rows are texel t0's first, (t0 * h) / texh, to texel t1's first less one (t1 texh: the post's last row), so
- * runs t0..t1 and t1..t2 of one post meet with no gap and no overlap; only the view's rows are written. */
+ * runs t0..t1 and t1..t2 of one post meet with no gap and no overlap. y0 and y1 clip it to some of the view's rows (a
+ * sprite behind a low wall: y1 the wall's top row; seen over a sill: y0 the sill's last row + 1), each taken to the
+ * view (below 0 as 0, past the view's height as its height): y0 0 and y1 the view's height clip nothing. */
 struct gsr_run {
     int16_t x;
     uint16_t w;             /* side-by-side screen columns, as gsr_col's; 0: nothing drawn */
@@ -165,22 +168,25 @@ struct gsr_run {
     uint16_t t0, t1;        /* the texels drawn: t0 to t1 - 1; t0 at most t1, t1 at most the set's texh (t0 = t1:
                              * nothing) */
     int16_t top;            /* the view's row of the post's top, any (above the view, below it); or GSR_TOP_SET */
+    int16_t y0, y1;         /* the view's rows it may write: y0 to y1 - 1 (0 and the view's height: all of them) */
 };
 #define GSR_TOP_SET ((int16_t)(-32767 - 1))  /* the post's top where the set's centring puts it, as gsr_cols does */
 
 /* Draw runs r[0] to r[n - 1] of texture `t` into set `s`'s view, in order (a later run over an earlier), by the same
  * scalers gsr_cols uses: one for each even height, entered at the run's first row and left at its last. The first run
- * of a height also makes that height's run table (gsr_info's tables: the scaler's row offsets and texels, some 3 bytes
- * a row). A run whose rows lie outside the scaler's own (a post taller than the set's view, placed off the set's
- * centring) is drawn by a plain loop, slower, the same pixels. Errors: as gsr_cols's, and GS_E_BADARG for t0 over
- * t1 or t1 over texh (the runs before it drawn, none after). */
+ * of a height also makes that height's run table (gsr_info's tables: 10 + 2 (texh + 1) + h + 2 (rows + 1) bytes, rows
+ * the scaler's: docs/rendering.md has the figures). A run's rows that lie outside the scaler's own (a post taller
+ * than the set's view, placed off the set's centring) are drawn a row at a time, slower, the same pixels; the rest of
+ * it by the scaler. Errors: as gsr_cols's, and GS_E_BADARG for t0 over t1 or t1 over texh (the runs before it drawn,
+ * none after). */
 unsigned gsr_runs(gsr_set *s, const gsr_tex *t, const struct gsr_run *r, unsigned n);
 
 /* The reference for a run: texels t0 to t1 - 1 of the column at `tex` (texh texels), a post of height h (any, 1 or
  * more) with its top at the view's row `top`, into the view whose row 0 of this column is at `dest`, `vh` rows tall,
- * rows `pitch` bytes apart. Plain C, slow, as gsr_col_ref; it doesn't take h to an even height. */
+ * rows `pitch` bytes apart, only its rows y0 to y1 - 1 (each taken to 0..vh) written. Plain C, slow, as gsr_col_ref;
+ * it doesn't take h to an even height. */
 void gsr_run_ref(uint8_t *dest, unsigned pitch, const uint8_t *tex, unsigned texh, unsigned h, unsigned vh, int top,
-                 unsigned t0, unsigned t1);
+                 unsigned t0, unsigned t1, int y0, int y1);
 
 /* The reference: one column of height h (any, 1 or more; 0 draws nothing), by the pixel rule above, into the view
  * whose row 0 of this column is at `dest`, rows `pitch` bytes apart, `vh` rows tall, placed by `rule` (0: vh) and
