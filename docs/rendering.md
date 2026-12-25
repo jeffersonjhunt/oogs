@@ -181,27 +181,27 @@ walk, every column.
 
 | What | A call | Cycles a screen column |
 | --- | --- | --- |
-| 320 posts, h 8 | 12.8 ms | 409 |
-| 320 posts, h 24 (far) | 19.8 ms | 633 |
-| 320 posts, h 64 | 35.5 ms | 1,135 |
-| **320 posts, h 128 (mid): a full view of walls** | **45.5 ms** | **1,454** |
-| 320 posts, h 200 (the view's height) | 56.9 ms | 1,819 |
-| 320 posts, h 400 (close, clipped to 200) | 48.8 ms | 1,560 |
-| 160 posts 2 wide, h 128 | 41.8 ms | 1,336 |
-| 80 posts 4 wide, h 128 | 39.8 ms | 1,272 |
-| 320 posts, h 128, the surface not locked by the program | 45.8 ms | 1,464 |
-| 320 posts, h 128, a frame in memory | 45.3 ms | 1,448 |
-| 320 posts, h 400, a frame in memory | 48.6 ms | 1,553 |
-| 320 posts, h 128, a frame in memory then `gst_upload` | 49.2 ms | 1,572 |
+| 320 posts, h 8 | 14.9 ms | 476 |
+| 320 posts, h 24 (far) | 21.9 ms | 700 |
+| 320 posts, h 64 | 37.5 ms | 1,199 |
+| **320 posts, h 128 (mid): a full view of walls** | **47.6 ms** | **1,521** |
+| 320 posts, h 200 (the view's height) | 58.9 ms | 1,883 |
+| 320 posts, h 400 (close, clipped to 200) | 50.9 ms | 1,627 |
+| 160 posts 2 wide, h 128 | 42.7 ms | 1,365 |
+| 80 posts 4 wide, h 128 | 40.3 ms | 1,288 |
+| 320 posts, h 128, the surface not locked by the program | 47.8 ms | 1,528 |
+| 320 posts, h 128, a frame in memory | 47.3 ms | 1,512 |
+| 320 posts, h 400, a frame in memory | 50.7 ms | 1,620 |
+| 320 posts, h 128, a frame in memory then `gst_upload` | 51.3 ms | 1,640 |
 | `gst_upload` of the 64,000 bytes alone | 3.9 ms | |
 
-- **What a column costs:** about 5 cycles a row and 8 or 9 a texel shown, as the code's instructions say, plus some 260
-  cycles a post for the walk (its checks, the clip, the lookup) and some 45 for each column's call into its scaler.
+- **What a column costs:** about 5 cycles a row and 8 or 9 a texel shown, as the code's instructions say, plus some 320
+  cycles a post for the walk (its checks of the texture column, the clip, the lookup) and some 45 for each column's call into its scaler.
   Far away the walk is most of it; close up, the rows.
 - **Wide posts** save the walk: a game whose neighbouring columns show the same texture column at the same height
   gives one post `w` wide.
 - **A frame in memory** draws at the aperture's speed; its upload adds 3.9 ms.
-- **The walls alone at mid distance take 45 ms**: some 22 frames a second before anything else. A game that wants 30
+- **The walls alone at mid distance take 48 ms**: some 21 frames a second before anything else. A game that wants 30
   or more needs the card's scaled-column command (G5c, when the card has it) or a smaller view.
 
 ## What it doesn't do, and why

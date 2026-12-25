@@ -25,8 +25,8 @@
     at that height comes (2.9 ms each, on average), in OODOS's memory (`MEM_ALLOC`), each whole in one bank;
     `gsr_close` and `gs_shutdown` give it all back. Every height to 512 at a 320 × 200 view: 160,226 bytes of code,
     193,536 held;
-  - **measured:** a full 320-wide view of walls at mid distance (height 128) in 45.5 ms, 1,454 cycles a column; far
-    (24) 633, close (400) 1,560; a frame in memory as fast, and 3.9 ms more to send it by DMA;
+  - **measured:** a full 320-wide view of walls at mid distance (height 128) in 47.6 ms, 1,521 cycles a column; far
+    (24) 700, close (400) 1,627; a frame in memory as fast, and 3.9 ms more to send it by DMA;
   - `gsr_path` (`GSR_AUTO`, `GSR_SOFT`, `GSR_CARD`): no card path yet, `GSR_CARD` is `GS_E_UNSUPP`;
   - **the caps grow at their end:** `flags2`, `vid_features2` (the video card's `DP_FEATURES` bytes 3 and 4),
     `ap_fw`, `ap_features`; `GSC2_SCOL` (the card's scaled-column command) and `GSC2_APJOB` (OODOS's OO-AP jobs)
