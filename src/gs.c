@@ -5,6 +5,7 @@
 #include "gs_int.h"
 
 uint8_t gs__inited;
+uint8_t gs__rpath;
 struct gs_caps gs__caps;
 struct gs__hooks gs__hooks;     /* (all 0: G2 sets its own) */
 
@@ -164,9 +165,27 @@ struct cards {                  /* OS_CARDS, two bytes an entry: the module and 
     uint8_t entry[15][2];
 };
 
-struct ap_info {                /* AP_INFO, as far as its flags */
-    uint16_t len, flags;
+struct ap_info {                /* AP_INFO, as far as its features */
+    uint16_t len, flags, owner;
+    uint8_t id, status;
+    uint16_t fwver, fwbuild;    /* (fwver: the major first) */
+    uint8_t features[8];
 };
+
+struct card_entry {             /* an OS_CARDS entry, as far as its features */
+    uint8_t module, id, flags, cls, board, proto, fwmaj, fwmin;
+    uint16_t fwbuild, mem;
+    uint8_t hwrev, pad[3];
+    uint8_t features[8];
+};
+
+struct card_list {              /* OS_CARDS, whole entries to their features: the video card's byte 3 and 4 */
+    uint16_t len;
+    uint8_t count, esize;
+    struct card_entry entry[15];
+};
+#define GS__CDF_DP    0x01u
+#define GS__CLASS_VID 1u
 
 static uint16_t group(const struct os_version *v, unsigned g)
 {
@@ -177,6 +196,7 @@ static void read_caps(struct gs_caps *c)
 {
     static struct os_version v;
     static struct cards cd;
+    static struct card_list cl;
     struct gs__vid_info vi;
     struct gs__vid_mode m;
     struct gs__snd_info si;
@@ -222,6 +242,13 @@ static void read_caps(struct gs_caps *c)
         m.len = sizeof m;
         m.index = GS__VSM_CURRENT;
         c->modes = oodos_callp(GS__VID_MODE, &m) ? 1 : m.count;
+        /* (G5) DP_FEATURES bytes 3 and 4, past VID_INFO's two: OS_CARDS's entry for the video card (OODOS 2.10) */
+        cl.len = sizeof cl;
+        cl.esize = sizeof cl.entry[0];
+        if (!oodos_callp(GS__OS_CARDS, &cl) && cl.esize == sizeof cl.entry[0])
+            for (i = 0; i < cl.count && i < 15; ++i)
+                if (cl.entry[i].cls == GS__CLASS_VID && (cl.entry[i].flags & GS__CDF_DP))
+                    c->vid_features2 = (uint16_t)(cl.entry[i].features[3] | (unsigned)cl.entry[i].features[4] << 8);
     }
 
     /* The USB card at a revision OODOS drives ($B2 on): OS_CARDS (OODOS 2.10). Before it, the input group's being
@@ -255,6 +282,12 @@ static void read_caps(struct gs_caps *c)
     ap.len = sizeof ap;
     if (!oodos_callp(GS__AP_INFO, &ap) && ap.len >= 4 && (ap.flags & 1))
         c->flags |= GSC_OOAP;
+    if (ap.len >= sizeof ap && (ap.flags & 1)) {    /* (G5) an OO-AP OODOS drives: its firmware and features */
+        c->ap_fw = (uint16_t)(ap.fwver << 8 | ap.fwver >> 8);
+        c->ap_features = (uint16_t)(ap.features[0] | (unsigned)ap.features[2] << 8);
+    }
+    /* flags2: GSC2_SCOL and GSC2_APJOB wait for the card's scaled-column command and OODOS's OO-AP jobs, which no
+     * card or OODOS has yet: 0. */
 }
 
 /* ---- the calls ----------------------------------------------------------------------------------------------- */
@@ -283,6 +316,7 @@ unsigned gs_init(unsigned version, struct gs_caps *caps)
     gs__time_reset();
     gs__display_reset();
     gs__xfer_reset();
+    gs__rpath = 0;              /* GSR_AUTO */
     gs__inited = 1;
 
     if (caps) {
@@ -307,6 +341,8 @@ unsigned gs_shutdown(void)
         return GS_E_INIT;
     if (gs__hooks.snd_shutdown)  /* (G4) the sound card first: its events come by the input device */
         gs__hooks.snd_shutdown();
+    if (gs__hooks.rnd_shutdown)  /* (G5) the scalers' memory, and the textures */
+        gs__hooks.rnd_shutdown();
     gsi_close();
     if (gs__held)
         gs__frames_drop();

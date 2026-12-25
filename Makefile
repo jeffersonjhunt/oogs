@@ -3,7 +3,8 @@
 #
 #   make                                       # build/oogs.lib, and every header compiled alone
 #   make test-oo2 OOE_6502_BUILD=<a build>     # the tests, under OODOS on the emulated OO-2 (test/README.md)
-#   make gate OOE_6502_BUILD=<a build>         # both: the repository's gate (AGENTS.md)
+#   make test-host                             # the host check of the scaled column (test/host), by the host's cc
+#   make gate OOE_6502_BUILD=<a build>         # all three: the repository's gate (AGENTS.md)
 #
 # OOCC names a built oocc (its bin/cl65 and the rest). Without it, oocc at OOCC_PIN, GS's minimum (1.11.0), is built
 # once per machine and cached, by oodos's tools/toolchain/oocc.sh at OODOS_PIN. oocc's tools share cc65's names, so
@@ -16,9 +17,9 @@ OODOS_SRC   = $(abspath $(BUILD))/oodos-$(OODOS_PIN)
 JOBS       ?= $(shell echo $$((($$(nproc) + 1) / 2)))
 ONLY       ?= ^gs_
 
-MODULES     = gs gsd gss gst gsi gsl gsp gsn
-ASM         = copy
-HEADERS     = include/gs.h $(wildcard include/gs/*.h) src/gs_int.h src/gs_draw.h
+MODULES     = gs gsd gss gst gsi gsl gsp gsn gsr gsr_ref
+ASM         = copy gsr_col
+HEADERS     = include/gs.h $(wildcard include/gs/*.h) src/gs_int.h src/gs_draw.h src/gsr_gen.h
 OBJ         = $(MODULES:%=$(BUILD)/obj/%.o) $(ASM:%=$(BUILD)/obj/%.o)
 
 all: $(BUILD)/oogs.lib $(BUILD)/headers.ok
@@ -58,7 +59,7 @@ $(BUILD)/oogs.lib: $(OBJ)
 # Each public header compiles alone, so a program may include any of them first.
 $(BUILD)/headers.ok: $(HEADERS) $(BUILD)/oocc.txt
 	@mkdir -p $(BUILD)/hdr
-	@set -e; for h in gs.h gs/gsl.h gs/gsp.h gs/gsn.h; do printf '#include <%s>\nint main(void) { return 0; }\n' $$h > $(BUILD)/hdr/t.c; \
+	@set -e; for h in gs.h gs/gsl.h gs/gsp.h gs/gsn.h gs/gsr.h; do printf '#include <%s>\nint main(void) { return 0; }\n' $$h > $(BUILD)/hdr/t.c; \
 	    $(call cc,$(BUILD)/hdr/t.c,$(BUILD)/hdr/t.o); done
 	@touch $@
 
@@ -70,11 +71,20 @@ test-oo2: $(BUILD)/oogs.lib
 	cmake --build $(OODOS_SRC)-build -j $(JOBS) --target gs_tests
 	ctest --test-dir $(OODOS_SRC)-build -j $(JOBS) --no-tests=error --output-on-failure -R '$(ONLY)'
 
-gate: all test-oo2
+# The host check (test/host/gsr_check.c): every scaler gsr_ref.c makes, run in a model of the 65816, against
+# gsr_col_ref and the pixel rule. The host's C compiler (HOSTCC), C99, a warning failing it.
+HOSTCC     ?= cc
+test-host: $(BUILD)/host/gsr_check
+	$(BUILD)/host/gsr_check
+$(BUILD)/host/gsr_check: test/host/gsr_check.c src/gsr_ref.c src/gsr_gen.h include/gs.h include/gs/gsr.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -I include -I src -o $@ test/host/gsr_check.c src/gsr_ref.c
+
+gate: all test-host test-oo2
 
 clean:
 	rm -rf $(BUILD)
 
 FORCE:
 
-.PHONY: all test-oo2 gate clean FORCE
+.PHONY: all test-host test-oo2 gate clean FORCE

@@ -14,6 +14,8 @@
  * oodos.h's or os.h's spellings. */
 #define GS__OS_VERSION  0x0000u
 #define GS__OS_CARDS    0x0008u
+#define GS__MEM_ALLOC   0x0200u
+#define GS__MEM_FREE    0x0201u
 #define GS__FS_OPEN     0x0304u
 #define GS__FS_CLOSE    0x0305u
 #define GS__FS_SEEK     0x0308u
@@ -86,6 +88,10 @@ struct gs__vid_rect {           /* VID_WRITE and VID_READ, 18 bytes (OODOS 2.14,
 struct gs__vid_fload {          /* VID_FLOAD, 16 bytes */
     uint16_t len, surf, file, flags;
     uint32_t offset, length;    /* length: in, the bytes (0: to the file's end); out, the bytes loaded */
+};
+
+struct gs__mem_alloc {          /* MEM_ALLOC, 8 bytes */
+    uint16_t len, flags, pages, bank;
 };
 
 struct gs__fs_open {            /* FS_OPEN, 8 bytes */
@@ -226,6 +232,9 @@ unsigned gs__in_events(void);
 /* gst.c: the transfers' path put back to GST_AUTO (gs_init's). */
 void gs__xfer_reset(void);
 
+/* (G5) gsr_path's: GSR_AUTO (0) from gs_init. Kept in gs.c, so a program that draws no columns links no gsr.o. */
+extern uint8_t gs__rpath;
+
 /* The hooks: where a later module (G2's drawing) learns what G1 did under it, so it can drop what it kept. Each is 0
  * until that module sets it, and G1 calls only those set. Private, as all here: a program never sets one.
  *
@@ -246,6 +255,9 @@ struct gs__hooks {
     void (*snd_event)(const struct gsi_event *e);
     void (*snd_lost)(void);
     void (*snd_shutdown)(void);
+    /* (G5) rnd_shutdown() gs_shutdown's: every set of scalers closed (their memory given back to OODOS) and every
+     *              texture forgotten. */
+    void (*rnd_shutdown)(void);
 };
 extern struct gs__hooks gs__hooks;
 

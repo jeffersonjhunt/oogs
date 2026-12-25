@@ -45,8 +45,9 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
 - **Tests:** `make test-oo2 OODOS=<oodos> OOE_6502_BUILD=<build>` ([test/README.md](test/README.md)): GST.816 on
   oodos's rig at `OODOS_PIN`, on the emulated OO-2 (ooe-6502), against OODOS 2 and the OO-2's cards. Each step
   ships its software path first and its hardware path when its gate opens. Tests wait on conditions, never on time.
-- **Gate:** `make gate OODOS=<oodos> OOE_6502_BUILD=<build>` (the build and the tests), once at a branch's end,
-  through oocs's `tools/gate.sh`, with `OOE_6502_BUILD` from oocs's `tools/ooe-gate.sh` (ooe-6502's `main`):
+- **Gate:** `make gate OODOS=<oodos> OOE_6502_BUILD=<build>` (the build, the host check `make test-host`, and the
+  tests), once at a branch's end, through oocs's `tools/gate.sh`, with `OOE_6502_BUILD` from oocs's
+  `tools/ooe-gate.sh` (ooe-6502's `main`):
 
   ```
   eval "$(<oocs>/tools/ooe-gate.sh | tail -1)"; export EMU OOE_6502_BUILD
