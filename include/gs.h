@@ -2,8 +2,9 @@
  *
  * The core, prefix gs_: the version, the caps, the errors, gs_init and gs_shutdown. A program includes this file
  * alone: it brings the modules' headers (gs/gsd.h display, gs/gss.h surfaces, gs/gst.h transfers and file loads,
- * gs/gsi.h input and timing, gs/gsl.h draw lists, gs/gsp.h sprites, tiles and fonts, gs/gsn.h sound) after it.
- * docs/reference.md, docs/drawing.md, docs/transfers.md and docs/sound.md are the reference for every call.
+ * gs/gsi.h input and timing, gs/gsl.h draw lists, gs/gsp.h sprites, tiles and fonts, gs/gsn.h sound, gs/gsr.h scaled
+ * columns) after it. docs/reference.md, docs/drawing.md, docs/transfers.md, docs/sound.md and docs/rendering.md are the
+ * reference for every call.
  *
  * The rules every call keeps:
  *
@@ -90,6 +91,11 @@ struct gs_caps {
     uint16_t snd_features; /* its FEATURES byte (DP_FEATURES byte 2) low, FEATURES2 (byte 3) high: gs/gsn.h's GSN_FT_ */
     uint16_t snd_mem;      /* its store, in 64 KB units */
     uint32_t snd_free;     /* its store's bytes free at gs_init */
+    /* G5's: */
+    uint16_t flags2;       /* GSC2_ below: more of what there is */
+    uint16_t vid_features2; /* the video card's DP_FEATURES byte 3 (the video class's second) low, byte 4 high */
+    uint16_t ap_fw;        /* the OO-AP's firmware: major in the high byte, minor in the low (0: none) */
+    uint16_t ap_features;  /* its DP_FEATURES: byte 0 (the protocol's) low, byte 2 (the card's) high */
 };
 
 /* caps.flags */
@@ -107,6 +113,11 @@ struct gs_caps {
 #define GSC_OOAP     0x0400u /* an OO-AP is fitted (OODOS 2.14's AP_INFO) */
 #define GSC_VBLANK   0x0800u /* vertical blank as an event (OODOS's O3, oodos issue 199): not yet; 0 */
 #define GSC_SOUND    0x1000u /* a sound card is up, and OODOS's sound group: gsn_open can take it */
+
+/* caps.flags2 (G5) */
+#define GSC2_SCOL    0x0001u /* the video card's scaled-column command (V4, oo-2 issue 42), and OODOS's VID_DRAW
+                              * takes it: gsr_cols on the card. Not yet in any card or OODOS: 0 */
+#define GSC2_APJOB   0x0002u /* OODOS gives programs the OO-AP's jobs and overlays. Not yet: 0 */
 
 /* Start GS: the first call. `version` is GS_VERSION as the program was built; `caps` (may be 0) is filled as its
  * len asks. Reads OODOS's versions and the cards; takes nothing (the display is gsd_mode's, the input gsi_open's,
@@ -132,5 +143,6 @@ unsigned gs_shutdown(void);
 #include "gs/gsl.h"
 #include "gs/gsp.h"
 #include "gs/gsn.h"
+#include "gs/gsr.h"
 
 #endif

@@ -69,18 +69,27 @@ add_custom_command(
     COMMENT "GSNBIG.SMP and GSNSTRM.RAW, GSN's sample of 144 KB and its stream's file"
     VERBATIM)
 
-# The card: the shell, GST.816, GSG.816, GSX.816 and GSN.816 in /System/Commands, G3's files in /GS and GSN's in
-# SYSTEM.OOF's root; SYSTEM.OOF of 4 MB for them.
+# GSR.816, G5a's scaled columns' test program (progs/gsr.c, with progs/gsr_scene.h), linked the same way.
+add_custom_command(
+    OUTPUT "${GS_BUILD}/GSR.816"
+    COMMAND sh -c "\"$0\" -t oodos -O -I \"$1\" -o \"$2\" -m \"$2.map\" \"$3\" \"$4\" 2> \"$2.warn\" || { cat \"$2.warn\"; exit 1; }; if [ -s \"$2.warn\" ]; then cat \"$2.warn\"; exit 1; fi"
+            "${OOGS_OOCC}/bin/cl65" "${OOGS_SRC}/include" "${GS_BUILD}/GSR.816" "${GS_TEST}/progs/gsr.c" "${GS_LIB}"
+    DEPENDS "${GS_TEST}/progs/gsr.c" "${GS_TEST}/progs/gsr_scene.h" "${GS_LIB}" ${GS_HEADERS}
+    COMMENT "GSR.816, OOGS's scaled columns' test program, with oogs.lib"
+    VERBATIM)
+
+# The card: the shell, GST.816, GSG.816, GSX.816, GSN.816 and GSR.816 in /System/Commands, G3's files in /GS and
+# GSN's in SYSTEM.OOF's root; SYSTEM.OOF of 4 MB for them.
 add_custom_command(
     OUTPUT "${GS_BUILD}/card.img"
     COMMAND "${Python3_EXECUTABLE}" -I "${MKSYSCARD}" ${SYSCARD_ARGS} --command "GST.816=${GS_BUILD}/GST.816"
             --command "GSG.816=${GS_BUILD}/GSG.816" --command "GSX.816=${GS_BUILD}/GSX.816"
-            --command "GSN.816=${GS_BUILD}/GSN.816" ${GS_DATA_ARGS}
+            --command "GSN.816=${GS_BUILD}/GSN.816" --command "GSR.816=${GS_BUILD}/GSR.816" ${GS_DATA_ARGS}
             --data "GSNBIG.SMP=${GS_BUILD}/GSNBIG.SMP" --data "GSNSTRM.RAW=${GS_BUILD}/GSNSTRM.RAW"
             --size 4M "${GS_BUILD}/card.img"
     DEPENDS ${SYSCARD_DEPS} "${GS_BUILD}/GST.816" "${GS_BUILD}/GSG.816" "${GS_BUILD}/GSX.816" ${GS_DATA_PATHS}
-            "${GS_BUILD}/GSN.816" "${GS_BUILD}/GSNBIG.SMP" "${GS_BUILD}/GSNSTRM.RAW"
-    COMMENT "OOGS's tests' card: the shell, GST.816, GSG.816, GSX.816, GSN.816, G3's files and GSN's"
+            "${GS_BUILD}/GSN.816" "${GS_BUILD}/GSNBIG.SMP" "${GS_BUILD}/GSNSTRM.RAW" "${GS_BUILD}/GSR.816"
+    COMMENT "OOGS's tests' card: the shell, GST.816, GSG.816, GSX.816, GSN.816, GSR.816, G3's files and GSN's"
     VERBATIM)
 add_custom_target(gs_card DEPENDS "${GS_BUILD}/card.img")
 add_dependencies(gs_card oo2_card oo2_oofsbin oo2_progs)
@@ -97,3 +106,7 @@ gs_test(core SHARES 3)
 gs_test(draw SHARES 3)
 gs_test(xfer)
 gs_test(sound SHARES 3)
+# G5a's: the host's twin of every scene is gsr_col_ref, from the library's own src/gsr_ref.c, built into the test.
+gs_test(render)
+target_sources(test_gs_render PRIVATE "${OOGS_SRC}/src/gsr_ref.c")
+target_include_directories(test_gs_render PRIVATE "${OOGS_SRC}/include" "${OOGS_SRC}/src" "${GS_TEST}/progs")
