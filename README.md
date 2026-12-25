@@ -27,8 +27,9 @@ issue 4): draw lists of fills, copies, blits, lines and text, sprites with banks
 scrolled world, and fonts; G3, DMA transfers (oogs issue 7): rectangles to and from the program's memory by DMA where
 OODOS has it (2.14), and surfaces loaded straight from files by DMA; G4, sound (oogs issue 8): effects with volume, pan
 and pitch, music (MOD, `.sid` tunes, note blocks) and streams fed as the card asks, loaded by DMA from memory or from a
-file. Not yet: the games' renderers (G5, G6)
-and assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
+file; G5a, scaled columns (oogs issue 14): a whole frame's list of posts drawn in one call, in software, into a surface
+or a frame in memory, for any ray-cast, 2.5D or sprite-scaling game. Not yet: sprite runs and the card's and the OO-AP's
+paths (the rest of G5), DOOM's columns and spans (G6), and assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
 the work is on the OOCS project board on Gitea.
 
 Building and using it
@@ -61,8 +62,8 @@ while (!quit) {
 gs_shutdown();
 ```
 
-[docs/reference.md](docs/reference.md), [docs/drawing.md](docs/drawing.md), [docs/transfers.md](docs/transfers.md) and
-[docs/sound.md](docs/sound.md) are the programmer's reference: every call, its records and errors, and what today's
+[docs/reference.md](docs/reference.md), [docs/drawing.md](docs/drawing.md), [docs/transfers.md](docs/transfers.md),
+[docs/sound.md](docs/sound.md) and [docs/rendering.md](docs/rendering.md) are the programmer's reference: every call, its records and errors, and what today's
 OODOS sets the limits of (the flip waits for the blank in the call until OODOS has vertical blank events; the input area
 is GS's own, up to date at each poll). [docs/transfers.md](docs/transfers.md#how-data-moves-on-the-oo-2), "How data
 moves on the OO-2", says how files, pictures and sounds reach memory and the cards by DMA, and which call to use when.

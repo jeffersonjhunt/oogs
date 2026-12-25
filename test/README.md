@@ -33,3 +33,19 @@ main screen's shell (the card's events come by the input device, which is the ma
 polled mode, without it). It listens to the card's output by the test API's taps (each side's loudest sample over so
 many frames, and a stream's own frames), reads the card's store, and loads `SYSTEM:/GSNBIG.SMP`, a sample of 144 KB,
 and `SYSTEM:/GSNSTRM.RAW`, a stream's file, that [oo2/mkbig.py](oo2/mkbig.py) makes for the card.
+
+G5a's scaled columns are [oo2/test_render.cpp](oo2/test_render.cpp) with `GSR.816` ([oo2/progs/gsr.c](oo2/progs/gsr.c)),
+on kit `oo2/0.15` (its back buffer held in one bank). Both build the scenes of [oo2/progs/gsr_scene.h](oo2/progs/gsr_scene.h):
+GSR draws each by `gsr_cols`, into the surface or a frame in memory, and the test draws it again on the host by
+`gsr_col_ref`, the library's own `src/gsr_ref.c` built into the test, and compares every byte of the frame. Eight of the
+scenes are seeded: `GSR_SEED=<n>` (1 if unset) draws others, and a run says the seed it used. The measurement runs only
+when asked, and prints the machine's times and the memory the scalers take, checking none of them:
+
+```
+OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-build/test_gs_render
+```
+
+`make test-host` ([host/gsr_check.c](host/gsr_check.c), part of `make gate`) builds `src/gsr_ref.c` with the host's C
+compiler and runs every scaler its maker makes, for every even height to 512 at several view heights, pitches and texture
+heights, in a model of the 65816's five instructions a scaler has, against `gsr_col_ref` and the pixel rule stated apart
+from both. On the machine, `GSR gen` holds the library's maker in assembly to the same bytes as that C one.

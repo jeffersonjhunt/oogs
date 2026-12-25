@@ -4,8 +4,8 @@ OOGS ("GS") is a static library a program links: `build/oogs.lib`, with the head
 `<gs.h>` alone, which brings the modules' headers. This reference covers G1: the core (`gs_`), the display (`gsd_`),
 surfaces (`gss_`), transfers (`gst_`), and input and timing (`gsi_`); [drawing.md](drawing.md) covers G2: draw lists
 (`gsl_`) and sprites, tiles and fonts (`gsp_`); [transfers.md](transfers.md) covers G3: transfers by DMA, loads from
-files, and how data moves on the OO-2, sound's loads and streams too; [sound.md](sound.md) covers G4: sound (`gsn_`).
-The headers say the same of each call, beside its declaration; where the two differ, that is a fault to fix.
+files, and how data moves on the OO-2, sound's loads and streams too; [sound.md](sound.md) covers G4: sound (`gsn_`);
+[rendering.md](rendering.md) covers G5: scaled columns (`gsr_`). The headers say the same of each call, beside its declaration; where the two differ, that is a fault to fix.
 
 - [Building a program with GS](#building-a-program-with-gs)
 - [The rules every call keeps](#the-rules-every-call-keeps)
@@ -112,6 +112,10 @@ The caps, `struct gs_caps`:
 | `ap_base`, `ap_size` | the aperture: `$F00000`, 512 KB |
 | `modes` | the screen modes the card lists |
 | `snd_iface`, `snd_fw`, `snd_features`, `snd_mem`, `snd_free` | (G4) the sound card: [sound.md](sound.md#the-card) |
+| `flags2` | (G5) `GSC2_` below |
+| `vid_features2` | (G5) the video card's `DP_FEATURES` byte 3 (the video class's second) low, byte 4 high, from `OS_CARDS` |
+| `ap_fw` | (G5) the OO-AP's firmware, major high, minor low (0: none, or one OODOS doesn't drive) |
+| `ap_features` | (G5) its `DP_FEATURES`: byte 0 (the protocol's) low, byte 2 (the card's) high |
 
 | Flag | Value | What |
 |---|---|---|
@@ -128,6 +132,11 @@ The caps, `struct gs_caps`:
 | `GSC_OOAP` | `$0400` | an OO-AP is fitted |
 | `GSC_VBLANK` | `$0800` | vertical blank as an event: not in OODOS yet (O3, oodos issue 199); 0 |
 | `GSC_SOUND` | `$1000` | a sound card is up (G4: `gsn_open`) |
+
+| `flags2` | Value | What |
+|---|---|---|
+| `GSC2_SCOL` | `$0001` | the video card's scaled-column command (V4, oo-2 issue 42), and OODOS's `VID_DRAW` takes it: `gsr_cols` on the card ([rendering.md](rendering.md)). No card or OODOS has it yet: 0 |
+| `GSC2_APJOB` | `$0002` | OODOS gives programs the OO-AP's jobs and overlays. Not yet: 0 |
 
 Errors: `GS_E_VERSION`, `GS_E_INIT` (called twice), `GS_E_BADARG` (`caps->len` under 2).
 

@@ -17,7 +17,7 @@
  * **The pixel rule.** A post of height h (in screen rows) on a view `height` rows tall, from a texture column of
  * `texh` texels, starts at the view's row top = (height - h) / 2, the division taken toward zero; row r of the post
  * (r from 0 at top) shows texel (texh * r + texh - 1) / h; and only the view's rows 0 to height - 1 are written, so a
- * post taller than the view shows its middle. With texh 64 this is the rule Wolfenstein 3D's scalers follow.
+ * post taller than the view shows its middle. With texh 64 it is the classic ray-cast game's rule for walls.
  * gsr_col_ref is the rule in C. gsr_cols draws an odd h as the even height below it, 0 as 2, and one over the set's
  * hmax as hmax (each scaler is made for an even height). A post's columns outside the view's width aren't drawn.
  *
