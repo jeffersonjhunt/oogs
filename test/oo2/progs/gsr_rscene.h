@@ -150,9 +150,12 @@ static uint16_t rs_runs(uint16_t k, uint32_t seed, struct gsr_run *p)
         if ((r & 7u) == 0 && i + 3u * 16u < RS_MAXRUNS) {
             sw = (uint16_t)(4u + (r >> 3) % 12u);
             h = (uint16_t)(2u + (r >> 8) % (v->hmax + 20ul));
-            top = (r >> 20) & 1u ? GSR_TOP_SET : (int32_t)(sc_next(&st) % (v->height + 2ul * h + 1ul)) - (int32_t)h;
-            rs_sprite(p, &i, (int32_t)(sc_next(&st) % (v->width + 20ul)) - 10, sw, 1, h, top,
-                      sc_next(&st) % ncols, ncols, v->texh, &st);
+            /* each draw from st its own statement: the order of a call's arguments is the compiler's */
+            top = (r >> 20) & 1u ? GSR_TOP_SET
+                : (int32_t)(sc_next(&st) % (v->height + 2ul * h + 1ul)) - (int32_t)h;
+            x = (int32_t)(sc_next(&st) % (v->width + 20ul)) - 10;
+            r = sc_next(&st) % ncols;
+            rs_sprite(p, &i, x, sw, 1, h, top, r, ncols, v->texh, &st);
             if (i > n)
                 n = i;
             continue;
