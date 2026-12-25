@@ -46,10 +46,13 @@ the scenes are seeded: `GSR_SEED=<n>` (1 if unset) draws others, and a run says 
 G5b's runs are the same test and program's `GSR runs`, on the scenes of
 [oo2/progs/gsr_rscene.h](oo2/progs/gsr_rscene.h), drawn by `gsr_runs` and on the host by `gsr_run_ref`, every byte of
 the frame compared and the pixels drawn counted against the rows the runs cover: sprites of several runs a column at
-the set's centring, objects standing on a road line (the tall ones the plain way), a weapon over a view in memory, a
-texture's columns either side of its bank line, a placed set, the surface's second bank, the edges, and six seeded
-scenes (the same `GSR_SEED`); one draws walls after its runs by the same scalers, so a patched `RTL` left in would
-show. The measurement runs only
+the set's centring, objects standing on a road line (the tall ones split, the rest the plain way), a weapon over a
+view in memory, a texture's columns either side of its bank line, a placed set, the surface's second bank, the edges,
+runs split at the scaler's rows above and below (in a whole view and a placed set's), runs clipped to rows (a low
+wall, a sill, a window, a few rows inside one texel's, and `y0` and `y1` past the view, equal and the wrong way
+round), and six seeded scenes (the same `GSR_SEED`, some runs clipped); one draws walls after its runs by the same
+scalers, so a patched `RTL` left in would show. The refusals case also runs memory out with a set's blocks full: a
+run whose table can't be made, and one whose scaler can't be made either, each after a run drawn. The measurement runs only
 when asked, and prints the machine's times and the memory the scalers take, checking none of them:
 
 ```
@@ -61,5 +64,6 @@ compiler and runs every scaler its maker makes, for every even height to 512 at 
 heights (to 256) and placements, in a model of the 65816's five instructions a scaler has, against `gsr_col_ref` and the pixel rule stated apart
 from both. On the machine, `GSR gen` holds the library's maker in assembly to the same bytes as that C one. For G5b it
 also makes each height's run table and runs a model of the run walk (entering a scaler at a run's first row's store,
-leaving at a patched `RTL`, or the plain way) at many tops and texel ranges, against `gsr_run_ref` and the rule for
+leaving at a patched `RTL` or the scaler's own, and the rows past the scaler's the plain way) at many tops and
+texel ranges, each with four row clips, against `gsr_run_ref` and the rule for
 runs stated apart, and checks that a post drawn as two runs that meet is the whole post.

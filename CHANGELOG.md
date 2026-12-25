@@ -9,21 +9,26 @@
     run for each opaque span of a column, several a column), a weapon or cockpit over the view, any overlay;
   - **placed per run:** each run carries its own signed top row, so an object standing on a road line, on a moving
     horizon or anywhere on screen is drawn; `GSR_TOP_SET` centres it as the set's walls are;
-  - **`struct gsr_run`**, 16 bytes: a `gsr_col` (`x`, `w`, `h`, `tex`), then `t0`, `t1`, `top`; no `len`, as a
-    list's element; `gsr_run_ref`, the rule for runs in C;
+  - **clipped per run:** each run carries the view's rows it may write, `y0` to `y1 - 1` (taken to the view), for a
+    sprite behind a low wall, over a sill or through a window;
+  - **`struct gsr_run`**, 20 bytes: a `gsr_col` (`x`, `w`, `h`, `tex`), then `t0`, `t1`, `top`, `y0`, `y1`; no
+    `len`, as a list's element; `gsr_run_ref`, the rule for runs in C;
   - **through G5a's scalers:** entered at the run's first row's store, left at an `RTL` written over the row after
     its last and put back, the stores moved to the run's rows by the bank register and X; still one scaler a height
-    a set, and nothing added to `gsr_cols`. A run's rows outside the scaler's (a tall run placed off the set's
-    centring) are drawn the plain way, a row at a time;
-  - **run tables:** made the first time a run of a height is drawn, in the set's blocks; `gsr_info` grows by
-    `tables` and `table_bytes`;
+    a set, and nothing added to `gsr_cols`. A run whose rows go past the scaler's (a tall post placed off the set's
+    centring) draws those the scaler has through it and only the rest the plain way, a row at a time;
+  - **run tables:** made the first time a run of a height is drawn, in the set's blocks, 10 + 2 (texh + 1) + h +
+    2 (rows + 1) bytes each (184,744 bytes for every even height at 320 x 200, `hmax` 512, `texh` 64, beside the
+    scalers' 160,226); `gsr_info` grows by `tables` and `table_bytes`;
   - **no transparent texel value:** see-through is done by runs, which cost once a span, not a test a pixel;
-  - **measured:** 320 runs of h 128 in 70.1 ms (2,240 cycles a run, some 1,000 more than a post); 20 sprites of 64
-    columns at h 128, two runs a column, 394 ms; the plain way some 70 cycles a pixel;
+  - **measured:** 320 runs of h 128 in 66.4 ms (2,122 cycles a run, some 600 more than a post); 20 sprites of 64
+    columns at h 128, two runs a column, 348 ms; one object of 60 columns at h 400 placed off the centring, 29.3 ms;
+    the plain way some 50 cycles a pixel;
   - **tests:** the host check makes every height's run table and runs a model of the run walk at many tops and texel
-    ranges against `gsr_run_ref` and the rule for runs stated apart; on the emulated OO-2, 13 run scenes in both
-    targets compared byte for byte with the host's (6 seeded), walls drawn after runs by the same scalers, and the
-    refusals.
+    ranges, each with four row clips, split or not, against `gsr_run_ref` and the rule for runs stated apart; on the
+    emulated OO-2, 16 run scenes in both targets compared byte for byte with the host's (6 seeded; split runs above
+    and below in a whole view and a placed set; clips by a low wall, a sill, a window and inside one texel), walls
+    drawn after runs by the same scalers, the refusals, and memory run out with a set's blocks full.
 
 - **G5a, scaled columns in software** (oogs#14, part of G5, oogs#13), every call by OOCC's calling convention, OOCC
   1.11.0 or later, on OODOS 2.14 and the OO-2's card as they are ([docs/rendering.md](docs/rendering.md)):

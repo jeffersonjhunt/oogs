@@ -943,9 +943,9 @@ static void bench(void)
     say_time("upload alone", REPS, 0, gsi_ms() - t);
     check("close", gsr_close(rset));
 
-    /* the scalers made, every even height to hmax, at the largest view (320 x 200) and others */
-    /* runs: 320 a frame at a few heights and lengths, at the set's centring, placed, and the plain way; and 20
-     * sprites of 64 columns at mid distance, two runs a column, one call each */
+    /* runs: 320 a frame at a few heights and lengths, at the set's centring, placed, split (some rows the scaler's,
+     * the rest the plain way) and all the plain way; one object of 60 columns at h 400, split; and 20 sprites of 64
+     * columns at mid distance, two runs a column, one call each */
     v.surf = surf;
     v.mem = 0;
     v.pitch = 0;
@@ -958,7 +958,15 @@ static void bench(void)
     rtimed("runs h128 t28-36", aset, tex, 128, 28, 36, GSR_TOP_SET);
     rtimed("runs h200 t0-64", aset, tex, 200, 0, 64, GSR_TOP_SET);
     rtimed("runs h128 placed", aset, tex, 128, 0, 64, 20);
-    rtimed("runs h400 plain", aset, tex, 400, 0, 64, -150);
+    rtimed("runs h400 split", aset, tex, 400, 0, 64, -150);     /* rows 150-299 the scaler's, 300-349 plain */
+    rtimed("runs h400 plain", aset, tex, 400, 0, 64, -320);     /* rows 320-399, none the scaler's (100-299) */
+    for (i = 0; i < 60u; ++i)
+        one_run(&runl[i], (int)(130u + i), 1, 400, (uint32_t)i * 64u, 0, 64, -150);
+    check("warm", gsr_runs(aset, tex, runl, 60));
+    t = gsi_ms();
+    for (k = 0; k < REPS; ++k)
+        check("draw", gsr_runs(aset, tex, runl, 60));
+    say_time("object 60 h400 split", REPS, 60, gsi_ms() - t);
     for (i = 0; i < 64u; ++i) {
         one_run(&runl[2u * i], (int)(100u + i), 1, 128, (uint32_t)i * 64u, 0, 24, GSR_TOP_SET);
         one_run(&runl[2u * i + 1u], (int)(100u + i), 1, 128, (uint32_t)i * 64u, 36, 64, GSR_TOP_SET);
@@ -975,6 +983,7 @@ static void bench(void)
     v.mem = (void *)ram;
     v.pitch = 320;
 
+    /* the scalers made, every even height to hmax, at the largest view (320 x 200) and others */
     make_all("v200 t64", &v, tex);
     v.texh = 128;
     make_all("v200 t128", &v, tex);

@@ -133,11 +133,12 @@ static uint16_t rs_runs(uint16_t k, uint32_t seed, struct gsr_run *p)
                       i & 1u ? GSR_TOP_SET : (int32_t)(i * 9u) - 40, i * 13u, ncols, v->texh, &st);
         return n;
     }
-    if (k == 7) {               /* posts taller than the view, placed off the set's centring: split, plain above or below */
+    if (k == 7) {               /* posts taller than the view, off the set's centring: split, plain above or below */
         for (i = 0; i < 80u; ++i) {
             h = (uint16_t)(202u + (i * 74u) % 300u);
             top = rs_centred(v, h) + (i & 1u ? 1 : -1) * (int32_t)(1u + (i * 13u) % 70u);
-            rs_run(&p[n++], (int32_t)i * 4, 4, h, i * 5u, v->texh, (uint16_t)(i % 8u), (uint16_t)(56u + i % 9u), top);
+            rs_run(&p[n++], (int32_t)i * 4, 4, h, (i * 5u) % ncols, v->texh, (uint16_t)(i % 8u),
+                   (uint16_t)(56u + i % 9u), top);
         }
         return n;
     }
@@ -169,8 +170,8 @@ static uint16_t rs_runs(uint16_t k, uint32_t seed, struct gsr_run *p)
         for (i = 0; i < 8u; ++i) {                      /* through a window, rows 70 + i to 150 - i, tall ones split */
             h = (uint16_t)(150u + i * 45u);
             w = n;
-            rs_sprite(p, &n, 220 + (int32_t)i * 8, 4, 1, h, i & 1u ? GSR_TOP_SET : rs_centred(v, h) + 30 - (int32_t)i * 6,
-                      i * 5u, ncols, v->texh, &st);
+            top = i & 1u ? GSR_TOP_SET : rs_centred(v, h) + 30 - (int32_t)i * 6;
+            rs_sprite(p, &n, 220 + (int32_t)i * 8, 4, 1, h, top, i * 5u, ncols, v->texh, &st);
             for (; w < n; ++w) {
                 p[w].y0 = (int16_t)(70u + i);
                 p[w].y1 = (int16_t)(150u - i);
