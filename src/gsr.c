@@ -19,15 +19,17 @@
 #define VIEW_MAX     4096u
 #define HMAX_MAX     512u
 #define TEXH_MAX     256u
+#define RULE_MAX     8192u
+#define VIEW_G5A     24u        /* struct gsr_view's bytes to texh: a record may end there (rule and row0 0) */
 
 struct gsr_set {
     uint8_t open;
     uint8_t onsurf;             /* the target is `surf` (else the frame at `mem`) */
     gss_surface *surf;
     uint16_t gen;               /* surf's record's generation at gsr_open */
-    uint16_t offset;            /* with surf: the view's top left from the surface's first byte */
+    uint32_t offset;            /* with surf: the view's top left from the surface's first byte (in any of its banks) */
     uint32_t mem;               /* with a frame in memory: the view's top left */
-    uint16_t pitch, width, height, hmax, texh;
+    uint16_t pitch, width, height, hmax, texh, rule, row0;
     uint32_t tbl;               /* the table: hmax / 2 entries */
     uint32_t block;             /* the block being filled; 0 none yet */
     uint16_t used, room;        /* its bytes used, and its bytes */
@@ -35,6 +37,7 @@ struct gsr_set {
     uint32_t first;             /* the newest block: the list's head, each block's first 4 bytes the one before */
     uint16_t heights, blocks;
     uint32_t code, memory;
+    uint16_t posts;             /* drawn by the last gsr_cols */
 };
 
 struct gsr_tex {
@@ -53,9 +56,10 @@ struct gs__gsr_job {
     uint32_t tbl;               /* 12: the table, less 4 (an entry's offset is 2h) */
     uint16_t hmax;              /* 16 */
     uint32_t tex;               /* 18: the texture's first byte */
-    uint16_t texlim;            /* 22: the largest offset a texture column may start at */
-    gsr_set *set;               /* 24: for gs__gsr_make */
-    uint16_t done;              /* 28: out: the posts walked (the one refused, on an error) */
+    uint32_t texlim;            /* 22: the largest offset a texture column may start at */
+    gsr_set *set;               /* 26: for gs__gsr_make */
+    uint16_t done;              /* 30: out: the posts walked: n, or those before the one refused */
+    uint16_t banklim;           /* 32: the largest address in a bank a column may start at: $10000 - texh */
 };
 unsigned gs__gsr_walk(struct gs__gsr_job *j);
 unsigned gs__gsr_make(gsr_set *s, unsigned h);
@@ -131,15 +135,17 @@ unsigned gsr_open(const struct gsr_view *v, gsr_set **out)
     gsr_set *s;
     gss_surface *f;
     uint32_t first, last;
-    unsigned i, pitch, pages, e;
+    unsigned i, pitch, pages, e, rule, row0;
     uint8_t *t;
 
     if (!gs__inited)
         return GS_E_INIT;
-    if (!v || !out || v->len < sizeof *v || !v->surf == !v->mem)
+    if (!v || !out || v->len < VIEW_G5A || !v->surf == !v->mem)
         return GS_E_BADARG;
+    rule = v->len >= 26u ? v->rule : 0u;
+    row0 = v->len >= 28u ? v->row0 : 0u;
     if (!v->width || v->width > VIEW_MAX || !v->height || v->height > VIEW_MAX || (v->hmax & 1) || !v->hmax ||
-        v->hmax > HMAX_MAX || !v->texh || v->texh > TEXH_MAX)
+        v->hmax > HMAX_MAX || !v->texh || v->texh > TEXH_MAX || rule > RULE_MAX || row0 >= RULE_MAX)
         return GS_E_BADARG;
     f = v->surf;
     if (f) {
@@ -158,7 +164,7 @@ unsigned gsr_open(const struct gsr_view *v, gsr_set **out)
     }
     last = first + (uint32_t)(v->height - 1u) * pitch + v->width - 1u;
     if ((first >> 16) != (last >> 16))
-        return GS_E_BADARG;     /* the view crosses a bank (with a surface: past its first 64 KB) */
+        return GS_E_BADARG;     /* the view crosses a bank (a surface's start is at one: GSS_BANK) */
 
     for (i = 0; i < NSETS && sets[i].open; ++i)
         ;
@@ -176,13 +182,16 @@ unsigned gsr_open(const struct gsr_view *v, gsr_set **out)
     s->onsurf = f != 0;
     s->surf = f;
     s->gen = f ? gs__surf_gen(f) : GS__NO_GEN;
-    s->offset = f ? (uint16_t)first : 0;
+    s->offset = f ? first : 0;
     s->mem = f ? 0 : first;
     s->pitch = (uint16_t)pitch;
     s->width = v->width;
     s->height = v->height;
     s->hmax = v->hmax;
     s->texh = v->texh;
+    s->rule = (uint16_t)rule;
+    s->row0 = (uint16_t)row0;
+    s->posts = 0;
     s->block = s->first = 0;
     s->used = s->room = 0;
     s->next_pages = FIRST_PAGES;
@@ -220,6 +229,7 @@ unsigned gsr_info(const gsr_set *s, struct gsr_info *i)
     k.code = s->code;
     k.memory = s->memory;
     k.blocks = s->blocks;
+    k.posts = s->posts;
     n = i->len < sizeof k ? i->len : sizeof k;
     to = (uint8_t *)i;
     for (b = 2; b < n; ++b)
@@ -232,7 +242,7 @@ unsigned gsr_info(const gsr_set *s, struct gsr_info *i)
  * block taken when it hasn't the room, and the table's entry filled. 0, or MEM_ALLOC's error. */
 unsigned gs__gsr_make(gsr_set *s, unsigned h)
 {
-    unsigned need = gs__gsr_bound(s->height, s->texh, h), len, pages, least, e;
+    unsigned need = gs__gsr_bound(s->height, s->rule, s->row0, s->texh, h), len, pages, least, e;
     struct gs__gsr_gen g;
     uint32_t b, at;
     uint8_t *entry;
@@ -254,7 +264,7 @@ unsigned gs__gsr_make(gsr_set *s, unsigned h)
         s->memory += (uint32_t)pages << 8;
     }
     at = s->block + s->used;
-    gs__gsr_start(&g, s->pitch, s->height, s->texh, h);
+    gs__gsr_start(&g, s->pitch, s->height, s->rule, s->row0, s->texh, h);
     len = gs__gsr_emit((uint8_t *)at, &g);
     s->used += (uint16_t)len;
     s->code += len;
@@ -277,8 +287,8 @@ unsigned gsr_tex_open(const void *ram, uint32_t bytes, gsr_tex **out)
 
     if (!gs__inited)
         return GS_E_INIT;
-    if (!ram || !out || !bytes || bytes > 0x10000ul || (a & 0xFFFFul) + bytes > 0x10000ul)
-        return GS_E_BADARG;
+    if (!ram || !out || !bytes || a > 0xFFFFFFul || bytes > 0x1000000ul - a)
+        return GS_E_BADARG;     /* past the 24-bit addresses */
     for (i = 0; i < NTEX && texs[i].open; ++i)
         ;
     if (i == NTEX)
@@ -326,6 +336,7 @@ unsigned gsr_cols(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigne
         return GS_E_INIT;
     if (!set_ok(s) || !tex_ok(t) || (n && !c))
         return GS_E_BADARG;
+    s->posts = 0;
     if (gs__rpath == GSR_CARD)
         return GS_E_UNSUPP;     /* (GSC2_SCOL is never set yet: gsr_path refuses GSR_CARD) */
     if (!n)
@@ -350,9 +361,11 @@ unsigned gsr_cols(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigne
     j.tbl = s->tbl - 4u;
     j.hmax = s->hmax;
     j.tex = t->ram;
-    j.texlim = (uint16_t)(t->bytes - s->texh);
+    j.texlim = t->bytes - s->texh;
+    j.banklim = (uint16_t)(0x10000ul - s->texh);
     j.set = s;
     e = gs__gsr_walk(&j);
+    s->posts = j.done;
     if (s->onsurf) {
         u = gss_unlock(s->surf);
         if (!e)

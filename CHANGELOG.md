@@ -5,17 +5,22 @@
 - **G5a, scaled columns in software** (oogs#14, part of G5, oogs#13), every call by OOCC's calling convention, OOCC
   1.11.0 or later, on OODOS 2.14 and the OO-2's card as they are ([docs/rendering.md](docs/rendering.md)):
   - **for any ray-cast, 2.5D or sprite-scaling game:** a post is side-by-side screen columns of one texture column,
-    scaled to a height and centred on the view; `gsr_cols` draws a whole frame's list of them in one call, walked in
+    scaled to a height and centred on one row (the view's middle, or the set's placement); `gsr_cols` draws a whole frame's list of them in one call, walked in
     assembly, so no call is paid a column. Posts may hang off either edge (`x` may be negative); a later post draws over
     an earlier;
   - **sets and textures:** `gsr_open` and `gsr_close` (a set of scalers for a view: its target, its size the clip,
-    `hmax` and `texh`), `gsr_info` (the heights made and the memory held), `gsr_tex_open` and `gsr_tex_close` (up to
-    64 KB of texels in one bank, a column named by its offset);
+    `hmax`, `texh` and its placement), `gsr_info` (the heights made, the memory held, and the posts the last
+    `gsr_cols` drew, so a game knows where a refused list stopped), `gsr_tex_open` and `gsr_tex_close` (texels across
+    as many banks as they take, a column named by its 24-bit offset, each column within one bank);
+  - **the placement:** a set's `rule` and `row0` centre its posts on a horizon off the view's middle, or draw one view
+    as strips (a set a strip, the same posts) that together are the whole view, at no cost a column; 0 and 0 the
+    view's middle;
   - **the pixel rule** stated in the guide and in `gsr_col_ref`, plain C, the tests' oracle and the card's: top
-    `(vh - h) / 2` toward zero, row `r` texel `(texh·r + texh - 1) / h`, the view's rows alone; `gsr_cols` takes `h` to
+    `(rule - h) / 2 - row0` toward zero (`(vh - h) / 2` unplaced), row `r` texel `(texh·r + texh - 1) / h`, the view's rows alone; `gsr_cols` takes `h` to
     an even height (0 as 2, over `hmax` as `hmax`). **Texture columns of 1-256 texels** (`texh`, the set's), not only 64;
   - **two targets:** a `GSS_BANK` `GS_I8` surface (the back buffer), locked by GS for the call, or a frame in the
-    program's memory at any pitch, sent after by `gst_upload`; each view within one bank;
+    program's memory at any pitch, sent after by `gst_upload`; each view within one bank, a surface's view in any of
+    its banks (the second of a 320 × 240 back buffer, say);
   - **the scalers:** straight code for each even height, made by an assembly maker the first time a post that draws
     at that height comes (2.9 ms each, on average), in OODOS's memory (`MEM_ALLOC`), each whole in one bank;
     `gsr_close` and `gs_shutdown` give it all back. Every height to 512 at a 320 × 200 view: 160,226 bytes of code,
@@ -27,9 +32,11 @@
     `ap_fw`, `ap_features`; `GSC2_SCOL` (the card's scaled-column command) and `GSC2_APJOB` (OODOS's OO-AP jobs)
     defined and 0 until a card and OODOS have them. Nothing before them moved;
   - **tests:** `make test-host`, in `make gate`: every scaler for every even height to 512, run in a model of the
-    65816, against `gsr_col_ref`; GSR.816 and test_render on the emulated OO-2: 13 scenes in both targets compared
-    byte for byte with the host's, 8 of them seeded (`GSR_SEED`), the assembly maker held to the C one's bytes, the
-    refusals and the memory given back.
+    65816, against `gsr_col_ref`, at six placements and texture columns to 256 (each texel's index checked too);
+    GSR.816 and test_render on the emulated OO-2: 19 scenes in both targets compared byte for byte with the host's
+    (a view in a surface's second bank, horizons off the middle, a view in two strips against it whole, a texture's
+    columns either side of its bank line, OODOS's memory run out and given back), 8 of them seeded (`GSR_SEED`), the
+    assembly maker held to the C one's bytes, the refusals and the memory given back.
 
 - **G4, sound** (oogs#8), over OODOS's sound group (interface 3), every call by OOCC's calling convention
   ([docs/sound.md](docs/sound.md)):

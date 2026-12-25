@@ -4,16 +4,20 @@
  * reads the frame, waits for a key after saying it. Numbers are said in decimal.
  *
  *   GSR scenes SEED  320 x 200 I8 frame buffers (a GSS_BANK back buffer: kit oo2/0.15), a frame of 64 KB in memory
- *                    at a bank's start, and a texture of 16 KB; then each of gsr_scene.h's scenes (5 fixed, 8 seeded
- *                    from SEED): the target cleared to 0, the texture filled for the scene's texh, a set opened for
- *                    its view, its posts drawn by one gsr_cols; "drawn K E" (gsr_cols's result), "heights K N" and
- *                    "code K B" (gsr_info's), and "scene K" and a key; the set and the texture closed. First "ram A"
- *                    (the frame's address), "surface H" (the back buffer's handle) and "surface bytes N" (its size:
+ *                    at a bank's start, a texture of 16 KB and one of 80 KB from a bank's start; then each of
+ *                    gsr_scene.h's scenes (11 fixed, 8 seeded from SEED): the target cleared to 0, the texture filled
+ *                    for the scene's texh, a set opened for its view (two for a scene in strips), its posts drawn by
+ *                    one gsr_cols; "drawn K E" (gsr_cols's result), "heights K N", "code K B" and "posts K P"
+ *                    (gsr_info's), and "scene K" and a key; the sets and the texture closed. A scene drawn with
+ *                    memory run out says first "nomem K E" and "nomem posts K P" (that gsr_cols's result and
+ *                    gsr_info's posts), its memory then given back. First "ram A" (the frame's address), "big A"
+ *                    (the big texture's), "surface H" (the back buffer's handle) and "surface bytes N" (its size:
  *                    a 200-row frame buffer is made the layer's 240 rows)
  *   GSR gen          the library's maker of scalers, in assembly (gs__gsr_emit, what gsr_cols uses), against its
  *                    statement in C (gs__gsr_gen, the one the host check runs in its model of the 65816): every even
- *                    height to 512 at five shapes of view, pitch and texh, byte for byte; "gen made N" (the scalers
- *                    compared), "gen bytes N" (their bytes in all) and "gen differ N" (the scalers not the same)
+ *                    height to 512 at eight shapes of view, pitch, texh and placement, byte for byte; "gen made N" (the
+ *                    scalers compared), "gen bytes N" (their bytes in all) and "gen differ N" (the scalers not the
+ *                    same)
  *   GSR errors       the refusals and the edges, each said by name (test_render.cpp lists them), then "closed"
  *   GSR bench        the measurement: posts drawn again and again, each "gsr: time WHAT reps R cols C ms M", and the
  *                    scalers made for every height, "gsr: make ..." (gsr_info's figures and the milliseconds)
@@ -181,9 +185,9 @@ static void clear_surface(gss_surface *s)
     check("unlock", gss_unlock(s));
 }
 
-static void fill_texture(uint32_t tex, unsigned texh)
+static void fill_texture(uint32_t tex, unsigned texh, uint32_t bytes)
 {
-    unsigned c, t, ncols = SC_TEXBYTES / texh;
+    unsigned c, t, ncols = (unsigned)(bytes / texh);
     uint32_t at = tex;
 
     for (c = 0; c < ncols; ++c)
@@ -205,47 +209,112 @@ static void view_of(struct gsr_view *v, const struct sc_view *sv, gss_surface *s
     v->height = sv->height;
     v->hmax = sv->hmax;
     v->texh = sv->texh;
+    v->rule = sv->rule;
+    v->row0 = sv->row0;
+}
+
+/* OODOS's memory all taken, in blocks as large as it will give: their count, the addresses in hogs. */
+#define NHOGS 400u
+static uint32_t hogs[NHOGS];
+
+static unsigned hog(void)
+{
+    static const unsigned sizes[4] = { 4096, 256, 16, 1 };
+    unsigned i, n = 0, e;
+    uint32_t m;
+
+    for (i = 0; i < 4; ++i)
+        for (;;) {
+            m = mem_alloc(sizes[i], MAF_CROSS, &e);
+            if (e)
+                break;
+            if (n == NHOGS)
+                check("hogs", 1);
+            hogs[n++] = m;
+        }
+    return n;
+}
+
+static void unhog(unsigned n)
+{
+    while (n)
+        check("unhog", oodos_call(MEM_FREE, hogs[--n]));
 }
 
 /* ---- the scenes ---------------------------------------------------------------------------------------------- */
+
+static void clear_target(const struct sc_view *sv, gss_surface *surf, uint32_t ram)
+{
+    if (sv->ram)
+        clear_mem(ram, K64);
+    else
+        clear_surface(surf);
+}
 
 static void scenes(uint32_t seed)
 {
     struct gsr_view v;
     struct gsr_info in;
     gss_surface *surf;
-    gsr_set *set;
+    gsr_set *set, *set2;
     gsr_tex *tex;
-    uint32_t ram, texm;
-    unsigned k, n;
+    uint32_t ram, texm, bigm, tm;
+    unsigned k, n, e, nh;
 
     start();
     surf = gsd_back();
     ram = mem_or_stop(256, MAF_BANK);
     texm = mem_or_stop(SC_TEXBYTES / 256u, 0);
+    bigm = mem_or_stop((unsigned)(SC_BIGBYTES / 256u), MAF_BANK | MAF_CROSS);
     sayn("ram", ram);
+    sayn("big", bigm);
     sayn("surface", surf->handle);
     sayn("surface bytes", surf->bytes);
     for (k = 0; k < SC_COUNT; ++k) {
         const struct sc_view *sv = &sc_views[k];
 
-        if (sv->ram)
-            clear_mem(ram, K64);
-        else
-            clear_surface(surf);
-        fill_texture(texm, sv->texh);
-        check("tex", gsr_tex_open((void *)texm, SC_TEXBYTES, &tex));
+        clear_target(sv, surf, ram);
+        tm = sv->big ? bigm : texm;
+        fill_texture(tm, sv->texh, sc_texbytes(sv));
+        check("tex", gsr_tex_open((void *)tm, sc_texbytes(sv), &tex));
         view_of(&v, sv, surf, ram);
-        check("open", gsr_open(&v, &set));
+        set2 = 0;
+        if (sv->split) {            /* the top strip, and the rest: each placed in the whole view */
+            v.rule = sv->height;
+            v.height = sv->split;
+            check("open", gsr_open(&v, &set));
+            v.y0 = (uint16_t)(sv->y0 + sv->split);
+            v.height = (uint16_t)(sv->height - sv->split);
+            v.row0 = sv->split;
+            check("open", gsr_open(&v, &set2));
+        } else {
+            check("open", gsr_open(&v, &set));
+        }
         n = sc_posts((uint16_t)k, seed, posts);
-        saykn("drawn", k, gsr_cols(set, tex, posts, n));
+        if (sv->hog) {              /* memory run out: no scaler made, nothing drawn; then given back */
+            nh = hog();
+            e = gsr_cols(set, tex, posts, n);
+            in.len = sizeof in;
+            check("info", gsr_info(set, &in));
+            unhog(nh);
+            saykn("nomem", k, e);
+            saykn("nomem posts", k, in.posts);
+            clear_target(sv, surf, ram);
+        }
+        e = gsr_cols(set, tex, posts, n);
+        if (set2 && !e)
+            e = gsr_cols(set2, tex, posts, n);
+        saykn("drawn", k, e);
         in.len = sizeof in;
-        check("info", gsr_info(set, &in));
+        check("info", gsr_info(set2 ? set2 : set, &in));
         saykn("heights", k, in.heights);
         saykn("code", k, in.code);
+        saykn("posts", k, in.posts);
         sayn("scene", k);
         wait_key();
         check("close", gsr_close(set));
+        if (set2)
+            check("close", gsr_close(set2));
         check("tex close", gsr_tex_close(tex));
     }
     closed();
@@ -253,23 +322,26 @@ static void scenes(uint32_t seed)
 
 /* ---- the maker's two forms -------------------------------------------------------------------------------------- */
 
+#define GEN_SHAPES 8u
+
 static void gen(void)
 {
-    static const uint16_t shapes[5][3] = {          /* vh, pitch, texh */
-        { 200, 320, 64 }, { 151, 336, 48 }, { 120, 16, 128 }, { 64, 320, 1 }, { 2, 320, 255 }
+    static const uint16_t shapes[GEN_SHAPES][5] = {          /* vh, pitch, texh, rule, row0 */
+        { 200, 320, 64, 0, 0 }, { 151, 336, 48, 0, 0 }, { 120, 16, 128, 0, 0 }, { 64, 320, 1, 0, 0 },
+        { 2, 320, 256, 0, 0 }, { 200, 320, 64, 280, 0 }, { 90, 320, 64, 300, 160 }, { 117, 320, 255, 200, 83 }
     };
     static uint8_t a[4096], b[4096];
     struct gs__gsr_gen g;
     unsigned i, h, la, lb, k, made = 0, differ = 0;
     uint32_t bytes = 0;
 
-    for (i = 0; i < 5; ++i)
+    for (i = 0; i < GEN_SHAPES; ++i)
         for (h = 2; h <= 512; h += 2) {
             for (k = 0; k < sizeof a; ++k)
                 a[k] = b[k] = 0xEA;
-            gs__gsr_start(&g, shapes[i][1], shapes[i][0], shapes[i][2], h);
+            gs__gsr_start(&g, shapes[i][1], shapes[i][0], shapes[i][3], shapes[i][4], shapes[i][2], h);
             la = gs__gsr_emit(a, &g);
-            lb = gs__gsr_gen(b, shapes[i][1], shapes[i][0], shapes[i][2], h);
+            lb = gs__gsr_gen(b, shapes[i][1], shapes[i][0], shapes[i][3], shapes[i][4], shapes[i][2], h);
             for (k = 0; k < la + 1u && k < sizeof a; ++k)   /* the byte past it too: nothing written there */
                 if (a[k] != b[k])
                     break;
@@ -301,8 +373,9 @@ static void errors(void)
     gss_surface *surf, *plain, *banked;
     gsr_set *set, *s2, *many[9];
     gsr_tex *tex, *t2;
-    uint32_t ram, texm, before;
+    uint32_t ram, texm, before, two, q, n0, n1;
     unsigned i, e;
+    void *at;
 
     caps.len = sizeof caps;
     check("init", gs_init(GS_VERSION, &caps));
@@ -316,7 +389,7 @@ static void errors(void)
     surf = gsd_back();
     ram = mem_or_stop(256, MAF_BANK);
     texm = mem_or_stop(SC_TEXBYTES / 256u, 0);
-    fill_texture(texm, 64);
+    fill_texture(texm, 64, SC_TEXBYTES);
     clear_mem(ram, K64);
 
     good.len = sizeof good;
@@ -328,11 +401,29 @@ static void errors(void)
     good.height = 200;
     good.hmax = 512;
     good.texh = 64;
+    good.rule = good.row0 = 0;
 
     /* gsr_open's refusals */
     v = good;
-    v.len = sizeof v - 2u;
+    v.len = 22;                 /* short of texh */
     sayn("short len", gsr_open(&v, &set));
+    v.len = 24;                 /* to texh: a record from before the placement, which is then 0 */
+    v.rule = 9999;
+    e = gsr_open(&v, &set);
+    sayn("len to texh", e);
+    if (!e)
+        check("close", gsr_close(set));
+    v = good;
+    v.rule = 8193;
+    sayn("rule over", gsr_open(&v, &set));
+    v.rule = 8192;
+    v.row0 = 8192;
+    sayn("row0 over", gsr_open(&v, &set));
+    v.row0 = 8191;
+    e = gsr_open(&v, &set);
+    sayn("placement most", e);
+    if (!e)
+        check("close", gsr_close(set));
     v = good;
     v.surf = surf;
     sayn("both targets", gsr_open(&v, &set));
@@ -366,6 +457,13 @@ static void errors(void)
     v.pitch = 0;
     v.y0 = (uint16_t)(surf->height - v.height + 1u);
     sayn("outside surface", gsr_open(&v, &set));
+    v.y0 = 200;                 /* rows 200 to 209 of 320 x 240: across its bank line, at row 204.8 */
+    v.height = 10;
+    sayn("surface across banks", gsr_open(&v, &set));
+    v.y0 = 205;                 /* rows 205 to 239: the surface's second bank */
+    v.height = 35;
+    sayn("surface bank 1", gsr_open(&v, &s2));
+    v.height = good.height;
     check("plain", gss_alloc(320, 200, GS_I8, GSS_CLEAR, &plain));
     v.y0 = 0;
     v.surf = plain;
@@ -374,11 +472,57 @@ static void errors(void)
     v.pitch = 336;
     sayn("surface pitch", gsr_open(&v, &set));
 
-    /* textures */
+    /* the view in the surface's second bank drawn: a post of 35 rows at x 3, its top at row 205 */
+    clear_surface(surf);
+    check("tex", gsr_tex_open((void *)texm, SC_TEXBYTES, &tex));
+    one_post(&posts[0], 3, 1, 34, 64);
+    sayn("bank 1 drawn", gsr_cols(s2, tex, posts, 1));
+    check("close", gsr_close(s2));
+    check("tex close", gsr_tex_close(tex));
+    check("lock", gss_lock(surf, &at));
+    sayn("bank 1 top", BYTE((uint32_t)at + 205ul * 320u + 3u) == sc_texel(1, 1));
+    for (q = 0, n0 = n1 = 0; q < surf->bytes; ++q)
+        if (BYTE((uint32_t)at + q)) {
+            if (q < K64)
+                ++n0;
+            else
+                ++n1;
+        }
+    sayn("bank 1 pixels", n1);
+    sayn("bank 0 pixels", n0);
+    check("unlock", gss_unlock(surf));
+
+    /* textures: past the 24-bit addresses refused; one across banks taken (the next bank's at ram + 64 KB, a
+     * texture of two banks from ram), a column across its bank line refused, the columns beside it drawn */
     sayn("tex 0 bytes", gsr_tex_open((void *)texm, 0, &tex));
-    sayn("tex over", gsr_tex_open((void *)ram, K64 + 1u, &tex));
-    sayn("tex crosses", gsr_tex_open((void *)(ram + 256u), K64, &tex));
+    sayn("tex over the addresses", gsr_tex_open((void *)0xFFFF00ul, 0x101ul, &tex));
     sayn("tex null", gsr_tex_open(0, 256, &tex));
+    e = gsr_tex_open((void *)0xFFFF00ul, 0x100ul, &tex);
+    sayn("tex to the top", e);
+    if (!e)
+        check("tex close", gsr_tex_close(tex));
+    two = mem_or_stop(512, MAF_BANK | MAF_CROSS);
+    for (i = 0; i < 4; ++i)
+        BYTE(two + K64 - 2u + i) = (uint8_t)(0xA0u + i);
+    check("tex two", gsr_tex_open((void *)two, 2ul * K64, &tex));
+    v = good;
+    v.texh = 4;
+    check("open", gsr_open(&v, &set));
+    one_post(&posts[0], 20, 1, 100, K64 - 4u);      /* the last column in the first bank */
+    one_post(&posts[1], 21, 1, 100, K64);           /* the first in the second */
+    one_post(&posts[2], 22, 1, 100, K64 - 2u);      /* across the line */
+    one_post(&posts[3], 23, 1, 100, 0);
+    sayn("across a bank line", gsr_cols(set, tex, posts, 4));
+    in.len = sizeof in;
+    check("info", gsr_info(set, &in));
+    sayn("across posts", in.posts);
+    sayn("bank 0 last", BYTE(ram + 149ul * 320u + 20u) == 0xA1u);  /* the post's last row: texel 3 */
+    sayn("bank 1 first", BYTE(ram + 50ul * 320u + 21u) == 0xA2u);  /* its first row: texel 0 */
+    sayn("after across", BYTE(ram + 100ul * 320u + 23u));
+    check("close", gsr_close(set));
+    check("tex close", gsr_tex_close(tex));
+    check("free", oodos_call(MEM_FREE, two));
+    clear_mem(ram, K64);
     check("tex", gsr_tex_open((void *)texm, SC_TEXBYTES, &tex));
 
     /* gsr_cols on a frame in memory: n 0, no posts, a texture column past the texture (the posts before it drawn,
@@ -390,8 +534,18 @@ static void errors(void)
     one_post(&posts[1], 1, 1, 100, SC_TEXBYTES - 64u + 1u);
     one_post(&posts[2], 2, 1, 100, 64);
     sayn("tex past", gsr_cols(set, tex, posts, 3));
+    in.len = sizeof in;
+    check("info", gsr_info(set, &in));
+    sayn("past posts", in.posts);
     sayn("before drawn", BYTE(ram + 100ul * 320u + 0u));
     sayn("after drawn", BYTE(ram + 100ul * 320u + 2u));
+    check("draw", gsr_cols(set, tex, posts, 1));
+    check("info", gsr_info(set, &in));
+    sayn("good posts", in.posts);
+    in.len = 14;                /* a record from before posts: the rest left alone */
+    in.posts = 999;
+    check("info", gsr_info(set, &in));
+    sayn("info short", in.len == 14 && in.posts == 999);
     one_post(&posts[0], 5, 1, 100, SC_TEXBYTES - 64u);
     sayn("tex last", gsr_cols(set, tex, posts, 1));
     sayn("last drawn", BYTE(ram + 100ul * 320u + 5u) == sc_texel(32, SC_TEXBYTES / 64u - 1u));
@@ -566,9 +720,10 @@ static void bench(void)
     surf = gsd_back();
     ram = mem_or_stop(256, MAF_BANK);
     texm = mem_or_stop(SC_TEXBYTES / 256u, 0);
-    fill_texture(texm, 64);
+    fill_texture(texm, 64, SC_TEXBYTES);
     check("tex", gsr_tex_open((void *)texm, SC_TEXBYTES, &tex));
     v.len = sizeof v;
+    v.rule = v.row0 = 0;
     v.surf = surf;
     v.mem = 0;
     v.pitch = 0;

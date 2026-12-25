@@ -1,9 +1,10 @@
 /* gsr_gen.h: OOGS's scaler generator (gsr_ref.c), private. Plain C with no OODOS in it, so the host check
  * (test/host) builds the same file and runs the code it makes in a model of the 65816.
  *
- * A scaler is the code for one height h, for a view `vh` rows tall at `pitch` bytes a row, from texture columns of
- * `texh` texels. It is called with the 65816 native, A 8 bits, X and Y 16, DBR the view's bank, X the view's row 0
- * offset for the column, and the direct page's r0 ($00-$02) the texture column's 24-bit address. It is straight code:
+ * A scaler is the code for one height h, for a view `vh` rows tall at `pitch` bytes a row, placed by `rule` (0: vh) and
+ * `row0`, from texture columns of `texh` texels. It is called with the 65816 native, A 8 bits, X and Y 16, DBR the
+ * view's bank, X the view's row 0 offset for the column, and the direct page's r0 ($00-$02) the texture column's 24-bit
+ * address. It is straight code:
  *
  *     LDY #s        (A0 lo hi)    the texel, at the first row and wherever it isn't the last one's next
  *     INY           (C8)          the texel when it is the last one's next
@@ -25,11 +26,12 @@
 #define GS__OP_STA_ABSX 0x9Du
 #define GS__OP_RTL      0x6Bu
 
-/* The rows of the view a post of height h covers, [*y0, *y1), and *r0 the post's own row at *y0. */
-void gs__gsr_rows(unsigned vh, unsigned h, unsigned *y0, unsigned *y1, unsigned *r0);
+/* The rows of the view (vh rows, placed by rule and row0: gs/gsr.h) a post of height h covers, [*y0, *y1) (none,
+ * *y1 = *y0, when it lies wholly above or below the view), and *r0 the post's own row at *y0. */
+void gs__gsr_rows(unsigned vh, unsigned rule, unsigned row0, unsigned h, unsigned *y0, unsigned *y1, unsigned *r0);
 
 /* The most bytes the scaler for h can take: 3 a row, 5 a texel shown, 1 for the RTL. */
-unsigned gs__gsr_bound(unsigned vh, unsigned texh, unsigned h);
+unsigned gs__gsr_bound(unsigned vh, unsigned rule, unsigned row0, unsigned texh, unsigned h);
 
 /* A scaler's making, from its first row shown: the rows it stores, the texel there (s) and the remainder of its
  * division (rem), the step from one row's texel to the next (q, and m added to rem), h, and the first row's operand
@@ -37,12 +39,14 @@ unsigned gs__gsr_bound(unsigned vh, unsigned texh, unsigned h);
 struct gs__gsr_gen {
     uint16_t rows, s, rem, q, m, h, row, pitch;
 };
-void gs__gsr_start(struct gs__gsr_gen *g, unsigned pitch, unsigned vh, unsigned texh, unsigned h);
+void gs__gsr_start(struct gs__gsr_gen *g, unsigned pitch, unsigned vh, unsigned rule, unsigned row0, unsigned texh,
+                   unsigned h);
 
 /* The scaler for h made at `out` (gs__gsr_bound's bytes of room): its bytes. In C, for the host check and as the
  * statement of what the library's own maker, gs__gsr_emit (gsr_col.s, the same bytes from the same start, some ten
  * times faster), makes. */
-unsigned gs__gsr_gen(uint8_t *out, unsigned pitch, unsigned vh, unsigned texh, unsigned h);
+unsigned gs__gsr_gen(uint8_t *out, unsigned pitch, unsigned vh, unsigned rule, unsigned row0, unsigned texh,
+                     unsigned h);
 unsigned gs__gsr_emit(uint8_t *out, const struct gs__gsr_gen *g);
 
 #endif

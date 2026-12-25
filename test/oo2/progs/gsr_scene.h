@@ -10,8 +10,9 @@
 #include <stdint.h>
 
 #define SC_TEXBYTES 16384u      /* the texture: 16 KB of columns, texh bytes each */
+#define SC_BIGBYTES 81920ul     /* the big texture: 80 KB from a bank's start, so across a bank line */
 #define SC_MAXPOSTS 400u
-#define SC_FIXED    5u          /* scenes 0-4 fixed; 5 on seeded */
+#define SC_FIXED    11u         /* scenes 0-10 fixed; 11 on seeded */
 #define SC_SEEDED   8u
 #define SC_COUNT    (SC_FIXED + SC_SEEDED)
 #define SC_RAMSKIP  256u        /* a frame in memory starts this far into its bank, in the scenes that say so */
@@ -25,10 +26,21 @@ static uint8_t sc_texel(uint16_t t, uint16_t c)
 
 /* A scene's view and target. */
 struct sc_view {
-    uint8_t ram;                /* 1: a frame in memory; 0: the 320 x 200 surface */
+    uint8_t ram;                /* 1: a frame in memory; 0: the 320 x 200 surface (320 x 240 bytes: its second bank
+                                 * from row 205) */
     uint8_t skip;               /* (ram) the frame at SC_RAMSKIP into its bank */
     uint16_t x0, y0, width, height, pitch, hmax, texh;
+    uint16_t rule, row0;        /* the placement (gsr_view's) */
+    uint16_t split;             /* not 0: drawn as two strips, rows 0 to split - 1 and the rest, each its own set
+                                 * placed in the whole view, which the host draws whole */
+    uint8_t big;                /* the texture SC_BIGBYTES, its columns from both sides of its bank line */
+    uint8_t hog;                /* drawn first with OODOS's memory all taken (GS_E_NOMEM), then again with it back */
 };
+
+static uint32_t sc_texbytes(const struct sc_view *v)
+{
+    return v->big ? SC_BIGBYTES : SC_TEXBYTES;
+}
 
 static const struct sc_view sc_views[SC_COUNT] = {
     /* the fixed: far (24), mid (128), close (400), the edge heights, the widths and edges, all on the surface */
@@ -37,15 +49,24 @@ static const struct sc_view sc_views[SC_COUNT] = {
     { 0, 0, 0, 0, 320, 200, 320, 512, 64 },
     { 0, 0, 0, 0, 320, 200, 320, 480, 64 },
     { 0, 0, 0, 0, 320, 200, 320, 512, 64 },
-    /* the seeded: both targets, views inside them, other texture heights and hmax */
+    /* the fixed, placed and banked: a view in the surface's second bank; a horizon below the view's middle, and one
+     * above the view's top (a strip of a taller rule: the short posts wholly above it); one view drawn as two strips;
+     * the big texture; memory run out */
+    { 0, 0, 0, 205, 320, 35, 320, 512, 64 },
+    { 0, 0, 0, 0, 320, 200, 320, 512, 64, 280, 0 },
+    { 0, 0, 8, 10, 300, 90, 320, 512, 64, 300, 160 },
+    { 0, 0, 0, 0, 320, 200, 320, 512, 64, 0, 0, 83 },
+    { 0, 0, 0, 0, 320, 200, 320, 512, 64, 0, 0, 0, 1 },
+    { 0, 0, 0, 0, 320, 200, 320, 512, 64, 0, 0, 0, 0, 1 },
+    /* the seeded: both targets, views inside them, other texture heights and hmax, two placed */
     { 0, 0, 0, 0, 320, 200, 320, 512, 64 },
     { 1, 0, 0, 0, 320, 200, 320, 480, 64 },
     { 0, 0, 16, 20, 288, 152, 320, 512, 64 },
     { 1, 1, 5, 3, 300, 120, 336, 256, 32 },
     { 0, 0, 0, 0, 320, 200, 320, 512, 128 },
     { 1, 0, 0, 0, 320, 200, 320, 200, 64 },
-    { 0, 0, 40, 0, 240, 151, 320, 300, 48 },
-    { 1, 1, 0, 0, 320, 64, 320, 512, 64 },
+    { 0, 0, 40, 0, 240, 151, 320, 300, 48, 300, 0 },
+    { 1, 1, 0, 0, 320, 64, 320, 512, 64, 200, 70 },
 };
 
 static uint32_t sc_next(uint32_t *s)          /* xorshift32 */
@@ -78,7 +99,7 @@ static const uint16_t sc_edges[] = {
 static uint16_t sc_posts(uint16_t k, uint32_t seed, struct gsr_col *p)
 {
     const struct sc_view *v = &sc_views[k];
-    const uint16_t ncols = (uint16_t)(SC_TEXBYTES / v->texh);
+    const uint16_t ncols = (uint16_t)(sc_texbytes(v) / v->texh);
     uint32_t st, r;
     uint16_t n = 0, i, w, h;
     int32_t x;
@@ -106,6 +127,14 @@ static uint16_t sc_posts(uint16_t k, uint32_t seed, struct gsr_col *p)
         sc_post(&p[n++], -40, 40, 100, 13, v->texh);
         sc_post(&p[n++], 150, 0, 100, 14, v->texh);
         sc_post(&p[n++], 300, 3, 2, 15, v->texh);
+        return n;
+    }
+    if (k < SC_FIXED) {
+        /* walls of many heights, near and far; with the big texture, its columns 416 from its end on (texh 64:
+         * offsets 55,296 to 75,775, its bank line at 65,536 among them) */
+        for (i = 0; i < 320; ++i)
+            sc_post(&p[n++], i, 1, (uint16_t)(20u + (uint16_t)((uint32_t)i * 7ul % 300ul)),
+                    v->big ? (uint32_t)(ncols - 416u + i) : (uint32_t)(i * 3u) % ncols, v->texh);
         return n;
     }
     st = seed * 2654435761ul + k * 40503ul + 1ul;

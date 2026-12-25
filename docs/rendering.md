@@ -14,21 +14,23 @@ every call keeps are G1's ([reference.md](reference.md)).
 
 ## What it is for
 
-A **scaled column** is one column of a texture, stretched or shrunk to a height on the screen and centred on the
-view's middle row. Many games draw with nothing else:
+A **scaled column** is one column of a texture, stretched or shrunk to a height on the screen and centred on one row:
+the view's middle, or a horizon the set names. Many games draw with nothing else:
 
 - **A ray-cast game** (Wolfenstein 3D and its kind) casts a ray for each screen column, finds the wall it meets and
   how far away it is, and draws that wall's texture column at a height that shrinks with the distance. A frame of
   walls is one post for each screen column, or fewer, wider ones where neighbouring columns match.
-- **A 2.5D or sprite-scaling game** draws a scaled picture (a pillar, a tree, a building's face, a pseudo-3D road's
-  objects) as side-by-side posts of the picture's columns, all at the picture's height.
+- **A 2.5D or sprite-scaling game** draws a scaled picture (a pillar, a tree, a building's face) standing on the
+  horizon, centred on it as the walls are, as side-by-side posts of the picture's columns, all at the picture's
+  height. A picture placed at its own row (a pseudo-3D road's objects, each on the road at its distance) needs each
+  post's own placement: that is G5b's.
 
 GS draws a whole frame's list of posts in one call, `gsr_cols`. A post is `w` screen columns from `x`, each showing the
 same texture column at height `h`; the list is walked in assembly and each column drawn by straight code made for its
 height (a *scaler*), so a program pays for no call a column. A post may hang off either edge of the view.
 
 Use it when a frame is mostly vertical texture runs centred on one row. It isn't the tool for floors and ceilings
-(spans), for a view that tilts or whose horizon moves (columns centred anywhere: G6's textured columns), or for
+(spans), for a view whose horizon moves from frame to frame (columns centred anywhere: G6's textured columns), or for
 pictures with see-through texels (G5b's sprite runs).
 
 ## The calls
@@ -44,7 +46,7 @@ v.x0 = 0;  v.y0 = 0;  v.width = 320;  v.height = 160;
 v.hmax = 512;                          /* the tallest post drawn as itself */
 v.texh = 64;                           /* 64 texels in a texture column */
 gsr_open(&v, &set);                    /* when the view changes: nothing is built yet */
-gsr_tex_open(texels, 65536ul, &walls); /* a bank of texture columns, 64 bytes each */
+gsr_tex_open(texels, 65536ul, &walls); /* texture columns, 64 bytes each */
 
 /* each frame: the game's ray cast fills cols[0..n-1] */
 cols[i].x = x;  cols[i].w = 1;  cols[i].h = height;  cols[i].tex = column * 64ul;
@@ -54,32 +56,40 @@ gsd_flip();
 
 | Call | What |
 | --- | --- |
-| `gsr_open(v, &set)` | a set of scalers for view `v`: its target, its size (the clip), `hmax` (even, 2-512) and `texh` (1-256). 8 sets at most |
+| `gsr_open(v, &set)` | a set of scalers for view `v`: its target, its size (the clip), `hmax` (even, 2-512), `texh` (1-256) and its placement (`rule`, `row0`: 0 and 0 centre the posts on the view's middle). 8 sets at most |
 | `gsr_close(set)` | the set closed, every scaler made for it freed; `gs_shutdown` closes every set |
-| `gsr_info(set, &i)` | what the set holds: the heights made, their bytes of code, the memory it has from OODOS and in how many blocks |
-| `gsr_tex_open(ram, bytes, &t)` | a texture: up to 64 KB of texels in one bank, a column named by its offset. 32 at most |
+| `gsr_info(set, &i)` | what the set holds: the heights made, their bytes of code, the memory it has from OODOS and in how many blocks; and the posts the last `gsr_cols` drew |
+| `gsr_tex_open(ram, bytes, &t)` | a texture: texels in the program's memory, across as many banks as they take, a column named by its offset. 32 at most |
 | `gsr_tex_close(t)` | the texture forgotten (GS keeps no copy: the program's memory is the texture) |
 | `gsr_cols(set, t, c, n)` | posts `c[0]` to `c[n - 1]` drawn, in order, a later one over an earlier |
 | `gsr_path(path)` | `GSR_AUTO` (from `gs_init`), `GSR_SOFT`, or `GSR_CARD` (`GS_E_UNSUPP` until a card has the command) |
-| `gsr_col_ref(dest, pitch, tex, texh, h, vh)` | one column by the pixel rule, in plain C: the rule's statement and the tests' oracle |
+| `gsr_col_ref(dest, pitch, tex, texh, h, vh, rule, row0)` | one column by the pixel rule, in plain C: the rule's statement and the tests' oracle |
 
 `struct gsr_col` is 10 bytes: `int16_t x`, `uint16_t w`, `uint16_t h`, `uint32_t tex`. A texture column is `texh`
 bytes in a row, its top texel first, so a 64 × 64 wall texture stored column by column is 64 columns at offsets 0, 64,
-128 and on, and a 64 KB bank holds 1,024 of them. GS reads the texels as it draws: a program may change them between
-calls (an animated wall).
+128 and on, and a 64 KB bank holds 1,024 of them. A texture may be larger than a bank (a game's walls together, in
+one record), but each column must lie in one bank: from a bank's start, columns whose height divides 65,536 (64, 128,
+32) always do; others are placed so none crosses a bank's line, and one that does is refused. GS reads the texels as
+it draws: a program may change them between calls (an animated wall).
+
+`gsr_info`'s `posts` is the posts the last `gsr_cols` on the set walked: `n` after a success, and after an error the
+posts before the one refused (those drawn), so a game knows where its list stopped.
 
 **Errors.** `gsr_open`: `GS_E_BADARG` (the record short, both targets or none, a surface that isn't GS's, isn't
 `GS_I8` or isn't `GSS_BANK`, the view outside its target or not within one bank, `hmax` odd or out of range, `texh`
-out of range), `GS_E_FULL`, `GS_E_NOMEM`. `gsr_cols`: `GS_E_BADARG` (a set or texture not open, no posts with `n`
-over 0, a post's texture column past the texture: the posts before it are drawn and none after), `GS_E_STATE` (the
+or the placement out of range), `GS_E_FULL`, `GS_E_NOMEM`. `gsr_tex_open`: `GS_E_BADARG` (no texels, or past the
+24-bit addresses). `gsr_cols`: `GS_E_BADARG` (a set or texture not open, no posts with `n` over 0, a post's texture
+column past the texture or across a bank: the posts before it are drawn and none after), `GS_E_STATE` (the
 set's surface freed since `gsr_open`, or no display held), `GS_E_NOMEM` or `GS_E_FULL` (a scaler couldn't be made:
 the posts before it are drawn), `GS_E_UNSUPP` (`GSR_CARD`). `n` 0 draws nothing and returns 0.
 
 ## The pixel rule
 
-For a post of height `h` on a view `vh` rows tall, from a texture column of `texh` texels:
+For a post of height `h` on a view `vh` rows tall, from a texture column of `texh` texels, centred in a rule `rule`
+rows tall (the view's own height when the set gives 0) whose row `row0` is the view's row 0:
 
-- its top is the view's row `(vh - h) / 2`, the division taken toward zero;
+- its top is the view's row `(rule - h) / 2 - row0`, the division taken toward zero: `(vh - h) / 2` with the set's
+  `rule` and `row0` both 0;
 - row `r` of the post (`r` from 0 at its top) shows texel `(texh × r + texh - 1) / h`;
 - only the view's rows 0 to `vh - 1` are written: a post taller than the view shows its middle.
 
@@ -94,13 +104,30 @@ left of the view (negative `x`) and at or past its width aren't drawn.
 **Other texture heights.** `texh` is the set's, from 1 to 256: 64 for 64 × 64 textures, 32 or 128 for others, any
 height between. The rule is the same with `texh` in it; the scalers are made for it.
 
+**The placement.** A set's `rule` (0-8,192, 0 the view's height) and `row0` (0-8,191) say where its posts are
+centred, and cost nothing a column: they are built into the scalers.
+
+- **A horizon off the view's middle.** A game with its horizon lower or higher than the view's middle (a fixed tilt,
+  a view whose top rows the status shares) gives `rule` twice the horizon's row and `row0` 0; a horizon above the
+  view's top is `row0` past it. A post that lies wholly outside the view draws nothing.
+- **A view in strips.** A game that draws one view as two or more strips (a target that holds only part of it at a
+  time, a 640-wide frame by its banks, a view cut at a status bar) opens a set for each strip, each with the whole
+  view's height as `rule` and the strip's first row in it as `row0`, and draws the same posts with each: together the
+  strips are the whole view, pixel for pixel.
+
+A horizon that moves from frame to frame (looking up and down, a view that bobs) needs a set for each place it can
+be, as the scalers are made for the placement: that is G6's textured columns.
+
 ## Where the posts go: a surface or a frame in memory
 
 A view has one target, and its bytes must all lie in one 64 KB bank: the scalers store through the bank register, a
 row at a time, with no address arithmetic of their own.
 
 - **A surface** (`v.surf`): `GS_I8`, held at a bank's start (`GSS_BANK`, caps `GSC_BANK`, the card's firmware 1.1),
-  the view within its first 64 KB. A 320 × 200 back buffer from `gsd_buffers` is such a surface. GS locks it for each
+  the view within one of its banks: its first 64 KB, or any 64 KB after (a surface larger than a bank is drawn by
+  strips, a set for each bank's rows: see the placement). A 320 × 200 back buffer from `gsd_buffers` is such a
+  surface, its 240 rows from the layer's height 76,800 bytes: rows 0 to 203 in its first bank, 205 to 239 in its
+  second, and row 204 across the line between them. GS locks it for each
   `gsr_cols` and unlocks it after; a lock the program holds stays, so a program that locks the back buffer for its
   whole frame saves OODOS's `VID_MAP` at each call. A program that also sends draw commands at the surface (`gsl_`)
   unlocks it first, as `gss.h` says, and doesn't mix the two within one frame's view.
@@ -181,13 +208,15 @@ walk, every column.
 
 These were chosen so the calls serve most games of the kind, not one; each says what a game that needs more uses.
 
-- **Columns are centred on the view's middle row.** The scalers are made for it, the clip built in. A game whose
-  horizon moves (looking up and down, a view that bobs) would need a set of scalers for each horizon. Its columns are
-  G6's textured columns, which start at any row.
+- **Columns are centred on one row a set.** The scalers are made for the set's placement, the clip built in, so a
+  horizon off the view's middle or a view in strips costs nothing a column. A game whose horizon moves (looking up
+  and down, a view that bobs) would need a set for each place; its columns are G6's textured columns, which start at
+  any row. A post placed at its own row (a road's objects) is G5b's.
 - **One byte a pixel (`GS_I8`) and textures of bytes.** The OO-2's 320 × 200 game screens are I8; a `GS_RGB444` view
   would need scalers of 16-bit stores, which no game asks for yet.
-- **One bank a view.** The scalers' stores go through the bank register. 320 × 200 fits; 640 × 480 doesn't, and would
-  need its columns split at the bank's lines (G6's, if DOOM's high-resolution screen needs it).
+- **One bank a view.** The scalers' stores go through the bank register. 320 × 200 fits; a larger frame (640 wide, or
+  a 320 × 240 surface's last rows) is drawn as strips, a set for each bank's rows, placed in the whole view. A row
+  that itself crosses a bank's line can't be a strip of its own.
 - **Texture columns of 1-256 texels, heights to 512, views to 4,096.** Taller texture columns than any 320 × 200
   game draws are refused so a scaler's size stays bounded (at most 3 bytes a row and 5 a texel: under 3 KB), and so
   that one block of code always holds one.

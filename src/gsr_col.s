@@ -2,16 +2,16 @@
 ; convention (oocc's spec/abi-65816.md: sections 1, 3, 5 and 9, the LARGE model).
 ;
 ; unsigned gs__gsr_walk(struct gs__gsr_job *j): gsr.c's job (its J_ offsets below) in A (low word) and X (bank). For
-; each post: its texture column checked and its address put in r0; its columns clipped to the view's width (a post
-; with none is passed over, its scaler not made); its height taken to an even one from 2 to hmax and its scaler
-; looked up in the set's table (made by gs__gsr_make, in C, the first time: the program's data bank put back for the
-; call); then the scaler called once for each column, with DBR the view's bank, X the column's offset in it, and A 8
-; bits. A scaler is called by pushing the return address and the scaler's entry (its address less one) and an RTL
-; into it: its own RTL comes back.
+; each post: its texture column checked (in the texture, and in one bank) and its 24-bit address put in r0; its columns
+; clipped to the view's width (a post with none is passed over, its scaler not made); its height taken to an even one
+; from 2 to hmax and its scaler looked up in the set's table (made by gs__gsr_make, in C, the first time: the program's
+; data bank put back for the call); then the scaler called once for each column, with DBR the view's bank, X the
+; column's offset in it, and A 8 bits. A scaler is called by pushing the return address and the scaler's entry (its
+; address less one) and an RTL into it: its own RTL comes back.
 ;
-; Returns 0, GS_E_BADARG (a post's texture column past the texture) or gs__gsr_make's error, with J_DONE the posts
-; walked before it. D and DBR kept; r4-r7 (callee-saved) used and put back; A, X, Y and r0-r3 scratch; 16-bit
-; registers back.
+; Returns 0, GS_E_BADARG (a post's texture column past the texture, or across a bank) or gs__gsr_make's error, with
+; J_DONE the posts walked before it. D and DBR kept; r4-r7 (callee-saved) used and put back; A, X, Y and r0-r3 scratch;
+; 16-bit registers back.
 ;
 ; Copyright (c) 2026 Jefferson J. Hunt. MIT licence (LICENSE).
 
@@ -42,8 +42,9 @@ J_TBL    = 12
 J_HMAX   = 16
 J_TEX    = 18
 J_TEXLIM = 22
-J_SET    = 24
-J_DONE   = 28
+J_SET    = 26
+J_DONE   = 30
+J_BANKLIM = 32
 
 P_X      = 0                    ; struct gsr_col, 10 bytes
 P_W      = 2
@@ -77,9 +78,6 @@ _gs__gsr_walk:
         ldy     #J_TBL+2
         lda     [r6],y
         sta     z:r5+2
-        ldy     #J_TEX+2
-        lda     [r6],y
-        sta     z:r0+2          ; the texture's bank (all its columns in it)
         ldy     #J_N
         lda     [r6],y
         sta     z:r7
@@ -100,8 +98,11 @@ _gs__gsr_walk:
 badtex: lda     #E_BADARG
         brl     exit
 
-post:   ldy     #P_TEX+2        ; the texture column: tex + texh within the texture
+post:   ldy     #P_TEX+2        ; the texture column: tex + texh within the texture (tex at most texlim)
         lda     [r4],y
+        ldy     #J_TEXLIM+2
+        cmp     [r6],y
+        bcc     :+              ; (high word below: below)
         bne     badtex
         ldy     #P_TEX
         lda     [r4],y
@@ -109,10 +110,23 @@ post:   ldy     #P_TEX+2        ; the texture column: tex + texh within the text
         cmp     [r6],y
         beq     :+
         bcs     badtex
-:       ldy     #J_TEX
+:       ldy     #P_TEX          ; its address, 24 bits: r0 and its bank at r0+2
+        lda     [r4],y
+        ldy     #J_TEX
         clc
         adc     [r6],y
-        sta     z:r0            ; (the texture in one bank: no carry)
+        sta     z:r0
+        ldy     #P_TEX+2
+        lda     [r4],y
+        ldy     #J_TEX+2
+        adc     [r6],y
+        sta     z:r0+2
+        lda     z:r0            ; the column in one bank: its start at most $10000 - texh in it
+        ldy     #J_BANKLIM
+        cmp     [r6],y
+        beq     :+
+        bcs     badtex
+:
 
         ldy     #P_W            ; the columns: x to x + w, clipped to 0 and the width
         lda     [r4],y
@@ -272,7 +286,7 @@ exit:   pha
         tya
         rtl
 
-; ---- the maker: gs__gsr_emit ------------------------------------------------------------------------------------------
+; ---- the maker: gs__gsr_emit -----------------------------------------------------------------------------------------
 ;
 ; unsigned gs__gsr_emit(uint8_t *out, const struct gs__gsr_gen *g): the scaler gs__gsr_gen (gsr_ref.c) makes, the
 ; same bytes, from gs__gsr_start's state: out in A and X, g at 4,s. Returns its bytes. Each instruction is written by
