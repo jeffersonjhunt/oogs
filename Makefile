@@ -3,7 +3,8 @@
 #
 #   make                                       # build/oogs.lib, and every header compiled alone
 #   make test-oo2 OOE_6502_BUILD=<a build>     # the tests, under OODOS on the emulated OO-2 (test/README.md)
-#   make test-host                             # the host check of the scaled column (test/host), by the host's cc
+#   make test-host                             # the host checks (test/host): the scaled column, by the host's cc,
+#                                              # and every object's code in LIBCODE2
 #   make gate OOE_6502_BUILD=<a build>         # all three: the repository's gate (AGENTS.md)
 #
 # OOCC names a built oocc (its bin/cl65 and the rest). Without it, oocc at OOCC_PIN, GS's minimum (1.11.0), is built
@@ -38,9 +39,10 @@ $(BUILD)/oocc.txt: $(OODOS_SRC)/README.md FORCE
 	    echo "$$d" | cmp -s - $@ || echo "$$d" > $@
 CL65        = $$(cat $(BUILD)/oocc.txt)/bin/cl65
 AR65        = $$(cat $(BUILD)/oocc.txt)/bin/ar65
-# GS's code goes in LIBCODE, the library's segment beside OOCLib's, so it takes nothing of the program's CODE bank.
+# GS's code goes in LIBCODE2, the second library bank, so it takes nothing of the program's CODE bank nor of
+# OOCLib's LIBCODE: each has a bank of its own. The .s files name the segment themselves.
 CFLAGS      = -t oodos -O -I include -I src
-LIBFLAGS    = --code-name LIBCODE
+LIBFLAGS    = --code-name LIBCODE2
 # A source to an object, a warning failing it: $(call cc,SOURCE,OBJECT).
 cc = $(CL65) $(CFLAGS) $(3) -c -o $(2) $(1) 2> $(2).warn || { cat $(2).warn; exit 1; }; \
      if [ -s $(2).warn ]; then cat $(2).warn; exit 1; fi
@@ -71,11 +73,13 @@ test-oo2: $(BUILD)/oogs.lib
 	cmake --build $(OODOS_SRC)-build -j $(JOBS) --target gs_tests
 	ctest --test-dir $(OODOS_SRC)-build -j $(JOBS) --no-tests=error --output-on-failure -R '$(ONLY)'
 
-# The host check (test/host/gsr_check.c): every scaler gsr_ref.c makes, run in a model of the 65816, against
-# gsr_col_ref and the pixel rule. The host's C compiler (HOSTCC), C99, a warning failing it.
+# The host checks. test/host/gsr_check.c: every scaler gsr_ref.c makes, run in a model of the 65816, against
+# gsr_col_ref and the pixel rule, by the host's C compiler (HOSTCC), C99, a warning failing it. test/host/segments.sh:
+# every object in oogs.lib has its code in LIBCODE2 and none in another code segment, read by oocc's ar65 and od65.
 HOSTCC     ?= cc
-test-host: $(BUILD)/host/gsr_check
+test-host: $(BUILD)/host/gsr_check $(BUILD)/oogs.lib
 	$(BUILD)/host/gsr_check
+	sh test/host/segments.sh "$$(cat $(BUILD)/oocc.txt)" $(BUILD)/oogs.lib $(BUILD)/host/segments
 $(BUILD)/host/gsr_check: test/host/gsr_check.c src/gsr_ref.c src/gsr_gen.h include/gs.h include/gs/gsr.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -I include -I src -o $@ test/host/gsr_check.c src/gsr_ref.c

@@ -39,7 +39,8 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
   compiled alone, a warning failing the build. C and ca65 assembly both use OOCC's calling convention; the hot paths
   are hand-written in assembly (`src/*.s`). **The minimum OOCC is 1.11.0** (the owner, 2026-12-23): `OOCC_PIN` is its
   tag's commit, built once per machine by oodos's `tools/toolchain/oocc.sh` when `OOCC` names no other. GS's code is
-  in `LIBCODE`; it calls OODOS through OOCC's `<oodos.h>` only.
+  in `LIBCODE2`, the second library bank, a bank of its own beside OOCLib's `LIBCODE` (`make test-host` checks every
+  object); it calls OODOS through OOCC's `<oodos.h>` only.
 - **Pins:** `OOCC_PIN` (oocc 1.11.0) and `OODOS_PIN` (the oodos whose rig runs the tests, and whose `oocc.sh` builds
   oocc), both commits on their repositories' `main`, in the Makefile.
 - **Tests:** `make test-oo2 OODOS=<oodos> OOE_6502_BUILD=<build>` ([test/README.md](test/README.md)): GST.816 on

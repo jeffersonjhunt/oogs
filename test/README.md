@@ -59,7 +59,11 @@ when asked, and prints the machine's times and the memory the scalers take, chec
 OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-build/test_gs_render
 ```
 
-`make test-host` ([host/gsr_check.c](host/gsr_check.c), part of `make gate`) builds `src/gsr_ref.c` with the host's C
+`make test-host` (part of `make gate`) also runs [host/segments.sh](host/segments.sh): it takes each object out of
+`oogs.lib` with oocc's `ar65` and reads its segment list with `od65`, and fails if one has no code in `LIBCODE2` or any
+in another code segment (`LIBCODE`, `CODE`, `CODE2` and on), which would fill OOCLib's or the program's bank unseen.
+
+[host/gsr_check.c](host/gsr_check.c) builds `src/gsr_ref.c` with the host's C
 compiler and runs every scaler its maker makes, for every even height to 512 at several view heights, pitches, texture
 heights (to 256) and placements, in a model of the 65816's five instructions a scaler has, against `gsr_col_ref` and the pixel rule stated apart
 from both. On the machine, `GSR gen` holds the library's maker in assembly to the same bytes as that C one. For G5b it
