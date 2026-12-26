@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **OOGS's code in `LIBCODE2`** (oogs#21), the second library bank, not in `LIBCODE` beside OOCC's C library: a
+  program has a bank for OOCLib and a bank for OOGS, and neither crowds the other. Every call across them was long
+  already (`JSL`/`RTL`), so no call changed. A program linking OOGS has one fewer `CODE` segment, `CODE` to `CODE13`
+  ([docs/reference.md](docs/reference.md)). `make test-host` checks every object's code is in `LIBCODE2`
+  (test/host/segments.sh).
 - **G5b, runs** (oogs#15, part of G5, oogs#13), by OOCC's calling convention, on OODOS 2.14 and the OO-2's card as
   they are ([docs/rendering.md](docs/rendering.md#runs-sprites-overlays-anything-see-through)):
   - **for anything see-through drawn by columns:** `gsr_runs` draws a list of runs, each texels `t0` to `t1 - 1` of

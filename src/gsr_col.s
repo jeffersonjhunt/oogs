@@ -52,7 +52,7 @@ P_H      = 4
 P_TEX    = 6
 P_SIZE   = 10
 
-        .segment "LIBCODE"
+        .segment "LIBCODE2"
 
 _gs__gsr_walk:
         pei     (r4+2)        ; the callee-saved registers this uses

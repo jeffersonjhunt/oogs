@@ -17,7 +17,7 @@
 r0      = $00                   ; oocc816.inc's: scratch, 32 bits
 r1      = $04
 
-        .segment "LIBCODE"
+        .segment "LIBCODE2"
 
 _gst_copy:
         sta     z:r0            ; dst

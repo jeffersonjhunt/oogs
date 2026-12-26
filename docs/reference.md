@@ -27,7 +27,10 @@ cl65 -t oodos -O -I <oogs>/include -o GAME.816 game.c <oogs>/build/oogs.lib
 ```
 
 `-t oodos` is OOCC's LARGE model, the one OODOS's programs use; GS is built in it and links into no other. GS's code is
-in the `LIBCODE` segment, beside OOCC's C library, so it takes nothing from the bank the program's own `CODE` fills. Its
+in the `LIBCODE2` segment, the second library bank, so it takes nothing from the bank the program's own `CODE` fills nor
+from OOCC's C library's `LIBCODE`: each has a bank of its own, up to 64 KB, which OODOS loads where it chooses. Every
+call between them is long (`JSL` and `RTL`), as every call in the LARGE model is. A `.816` has at most 16 segments, so a
+program linking GS has one fewer for its own code: `CODE` to `CODE13` (OOCC's `doc/oodos.md`, "How much code"). Its
 data (about 3.8 KB: its surface table, the input area and the events kept and those read between polls, and its table of
 the sound card's objects) is in the program's data bank. GS calls OODOS through OOCC's `<oodos.h>` (`oodos_call`), so a
 program needs nothing else of OODOS's to link it.
