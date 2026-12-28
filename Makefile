@@ -17,6 +17,9 @@ OOCC_PIN   ?= f22f5e580a6069cff22bc712b16d3cbea1e29163
 OODOS_SRC   = $(abspath $(BUILD))/oodos-$(OODOS_PIN)
 JOBS       ?= $(shell echo $$((($$(nproc) + 1) / 2)))
 ONLY       ?= ^gs_
+# The rig's configure asks for a docker, for its CP/M images, which no gs_ test uses: where there is none (a job on
+# the fleet's runner has no Docker), it is given a name that is never run.
+DOCKER     ?= $(or $(shell command -v docker),no-docker)
 
 MODULES     = gs gsd gss gst gsi gsl gsp gsn gsr gsr_ref
 ASM         = copy gsr_col
@@ -69,7 +72,8 @@ $(BUILD)/headers.ok: $(HEADERS) $(BUILD)/oocc.txt
 test-oo2: $(BUILD)/oogs.lib
 	@test -n "$(OOE_6502_BUILD)" || { echo "test-oo2: OOE_6502_BUILD names no ooe-6502 build (test/README.md)" >&2; exit 1; }
 	cmake -S $(OODOS_SRC)/test/oo2 -B $(OODOS_SRC)-build -Dooe-6502_DIR=$(OOE_6502_BUILD) \
-	    -DOODOS_OUTSIDE=$(CURDIR)/test/oo2/tests.cmake -DOOGS_SRC=$(CURDIR) -DOOGS_OOCC=$$(cat $(BUILD)/oocc.txt)
+	    -DOODOS_OUTSIDE=$(CURDIR)/test/oo2/tests.cmake -DOOGS_SRC=$(CURDIR) -DOOGS_OOCC=$$(cat $(BUILD)/oocc.txt) \
+	    -DOODOS_DOCKER=$(DOCKER)
 	cmake --build $(OODOS_SRC)-build -j $(JOBS) --target gs_tests
 	ctest --test-dir $(OODOS_SRC)-build -j $(JOBS) --no-tests=error --output-on-failure -R '$(ONLY)'
 
