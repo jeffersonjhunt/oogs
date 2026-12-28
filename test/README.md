@@ -4,9 +4,17 @@ The tests run on the emulated OO-2 (ooe-6502), under OODOS: oodos's own test rig
 `OODOS_PIN` (the Makefile), given this repository's tests by its `OODOS_OUTSIDE` hook, as oobasic's are.
 
 ```
-eval "$(<oocs>/tools/ooe-gate.sh | tail -1)"; export EMU OOE_6502_BUILD     # an ooe-6502 build of its main
-make test-oo2 OODOS=<an oodos checkout> OOE_6502_BUILD=$OOE_6502_BUILD
+sh ci/check.sh test-oo2     # oodos, oocc and the rest fetched at their pins; ooe-6502 at ci/ooe-6502.pin, built
 ```
+
+or, with checkouts beside this one and an ooe-6502 build of your own (oocs's `tools/ooe-gate.sh [COMMIT]` makes one):
+
+```
+make test-oo2 OODOS=<an oodos checkout> OOE_6502_BUILD=<the build>
+```
+
+Each test waits for OOGS's card alone: the rig's own cards are not built (`gs_test` in
+[oo2/tests.cmake](oo2/tests.cmake)), so nothing here needs Docker.
 
 `make test-oo2` builds `build/oogs.lib` (by oocc at `OOCC_PIN`, 1.11.0, unless `OOCC` names another), takes oodos at
 `OODOS_PIN` by `git archive` from `OODOS` (nothing there changes), and builds the rig with

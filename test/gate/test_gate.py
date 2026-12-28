@@ -33,7 +33,7 @@ PINNED = "c4d546886c307b1d644cb0eacb7f68a6cd9c7ec2197cfd148c3bac4142b3127a"
 # ---- this project's own: `gate init --check` does not read between these two lines ----
 # Dotted words the Dockerfile and the runbook say that are no host (a file, a library), and public URLs they may
 # name. A new dotted word or URL fails test_nothing_private until someone has looked at it and put it here.
-SAYABLE_HERE = {"oocc.sh", "safe.directory"}
+SAYABLE_HERE = {"oocc.sh", "safe.directory", "agents.md", "ooe-6502.pin", "tests.cmake"}
 URLS_HERE = ()
 # ---- end of this project's own ----
 
