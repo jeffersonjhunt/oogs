@@ -41,7 +41,10 @@ unsigned gsj_done(const struct gsj_batch *b);  /* 1 once every part has finished
   and later) and OODOS's `TH_WAIT` and `TH_WAKE`, so a program that calls OODOS itself links it alone: include
   `<gs/gsj.h>`.
 - **Workers need OODOS 2.17** (threads). On an older OODOS, one CPU or two, `gsj_open` returns `GS_OK` with no
-  worker (OODOS refuses the first thread) and every call runs in turn.
+  worker (OODOS refuses the first thread) and every call runs in turn. So it does when OODOS 2.17 refuses the first
+  (the program's 8 threads already, or the process table full). Its errors: `GS_E_BADARG` (over `GSJ_WORKERS`),
+  `GS_E_STATE` (open already), `GS_E_NOMEM` (bank 0's pool or the heap short for a thread) and `GS_E_FULL` (a later
+  worker refused, with some started); after one, no worker is left running.
 
 ## How a game uses them
 
@@ -91,12 +94,17 @@ A part runs on any thread. Of GS's calls these are **job-safe**:
 own work and make as few OODOS calls as it can: two threads' calls take turns in the kernel. The job-safe calls may
 make some themselves, correctly: `gsr_cols_at`'s first draw of a new height takes memory (`MEM_ALLOC`) and may wait
 for the makers' lock (`TH_WAIT`); a game that makes every height at load time never meets either in a part.
+**`gsj_`'s own calls are the main thread's too:** a part that calls `gsj_begin`, `gsj_wait` or `gsj_close` on its
+own batch hangs.
 
 **A part's stack** is its worker's: 2 KB of bank 0's pool (`thrd_create`'s). Measured on OODOS 2.17 (oogs issue 31,
 `test_jobs`'s `worker_stack_measured`, `OODOS_MEASURE=1`): the worker's loop has used 70 bytes when a part starts,
-and the deepest a part goes in GS, `gsr_cols_at` making every height of the sample's first frame, is 320 bytes from
-the stack's top, which leaves 1,728. **A part's own code may use up to 1 KB** (its locals, and the calls it makes
-beside GS's), the rest left for interrupts and for room. On the main thread a part runs on the program's own stack.
+and the deepest a part goes in GS is 320 bytes from the stack's top, which leaves 1,728. What was run: the worker's
+one part of the sample's first frame, `gsr_cols_at` making the heights that part meets (the main thread made the
+rest), with the makers' lock taken while no other thread held it, so a sleep in its `TH_WAIT` wasn't measured.
+**A part's own code may use up to 1 KB** (its locals, and the calls it makes beside GS's). That leaves over 700
+bytes, which is room enough: an interrupt leaves 13 bytes on the worker's stack, and a switch to another thread a few
+dozen. On the main thread a part runs on the program's own stack.
 
 **The rule for a frame:** parts draw into memory or into a surface the main thread locked before `gsj_go`; the main
 thread uploads, flips and waits. `gsd_flip` and `gsd_vsync` sleep on the main thread while a worker keeps running;

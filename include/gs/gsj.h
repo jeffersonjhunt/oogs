@@ -34,14 +34,16 @@
  * else is the main thread's (docs/reference.md marks every call). A part's own code should keep to its own work and
  * make as few OODOS calls as it can: two threads' calls take turns in the kernel. The job-safe calls may make some
  * themselves, correctly: gsr_cols_at's first draw of a new height takes memory (MEM_ALLOC) and may wait for the
- * makers' lock (TH_WAIT). Parts draw into memory or into a surface the main thread locked before gsj_go; the main
- * thread uploads, flips and waits.
+ * makers' lock (TH_WAIT). gsj_'s own calls are the main thread's too: a part that calls gsj_begin, gsj_wait or
+ * gsj_close on its own batch hangs. Parts draw into memory or into a surface the main thread locked before gsj_go;
+ * the main thread uploads, flips and waits.
  *
  * **A part's stack.** A part on a worker runs on the worker's stack, 2 KB of bank 0 (thrd_create's). The worker's
- * own loop takes about 70 bytes of it before a part starts, and GS's deepest path in a part (gsr_cols_at making a
- * new height: the makers' lock, MEM_ALLOC, the scaler's code) about 250 more (oogs issue 31, measured on OODOS 2.17:
- * docs/jobs.md). A part's own code, its locals and the calls it makes beside GS's, may use up to 1 KB; the rest is
- * left for interrupts and for room.
+ * own loop takes about 70 bytes of it before a part starts, and GS's deepest path in a part about 250 more: measured
+ * on OODOS 2.17 (oogs issue 31, docs/jobs.md) with gsr_cols_at making the heights of the worker's own part, the
+ * makers' lock taken with no other thread holding it (so a sleep in its TH_WAIT wasn't measured). A part's own code,
+ * its locals and the calls it makes beside GS's, may use up to 1 KB. That leaves over 700 bytes, which is room
+ * enough: an interrupt leaves 13 bytes on the worker's stack, and a switch to another thread a few dozen.
  *
  * The errors are gs.h's: GS_E_BADARG (2), GS_E_NOMEM (3), GS_E_FULL (5), GS_E_STATE ($82).
  *
@@ -68,9 +70,9 @@ struct gsj_batch {
 /* Start the workers: `workers` threads (1 to GSJ_WORKERS), or with 0 one for each CPU beyond the first (OODOS's
  * OS_STATUS). The main thread is not counted: it runs parts too, in gsj_wait. GS_OK with no worker started, every
  * call then run in turn: with 0 on one CPU; and when OODOS refuses the first thread (an OODOS before 2.17, which has
- * no threads, or a program with its 8 threads already). Errors: GS_E_BADARG (over GSJ_WORKERS), GS_E_STATE (open
- * already), GS_E_NOMEM (bank 0's pool short for a thread), GS_E_FULL (a later worker refused: the program's threads
- * at their limit with some workers started). After an error none is left running. */
+ * no threads; or OODOS refusing one: the program's 8 threads already, or the process table full). Errors:
+ * GS_E_BADARG (over GSJ_WORKERS), GS_E_STATE (open already), GS_E_NOMEM (bank 0's pool or the heap short for a
+ * thread), GS_E_FULL (a later worker refused, with some started). After an error none is left running. */
 unsigned gsj_open(unsigned workers);
 
 /* Every worker gsj_open started told to quit and joined by its ID; the program's other threads are not touched. A
