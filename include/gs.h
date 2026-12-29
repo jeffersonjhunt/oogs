@@ -144,5 +144,6 @@ unsigned gs_shutdown(void);
 #include "gs/gsp.h"
 #include "gs/gsn.h"
 #include "gs/gsr.h"
+#include "gs/gsj.h"
 
 #endif

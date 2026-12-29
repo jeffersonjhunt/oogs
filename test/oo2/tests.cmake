@@ -81,18 +81,39 @@ add_custom_command(
     COMMENT "GSR.816, OOGS's scaled columns' test program, with oogs.lib"
     VERBATIM)
 
-# The card: the shell, GST.816, GSG.816, GSX.816, GSN.816 and GSR.816 in /System/Commands, G3's files in /GS and
-# GSN's in SYSTEM.OOF's root; SYSTEM.OOF of 4 MB for them.
+# GSJ.816, G1's jobs sample and test program (progs/gsj.c, oogs issue 23), linked the same way; and GSJH.816, the
+# same with GSJ_HOLD, linked with the post walk built with GSR_HOLD (src/gsr_col.s: test 19's hold between its two
+# reads of a scaler's entry), which ld65 takes before oogs.lib's. The hold is never in oogs.lib.
+add_custom_command(
+    OUTPUT "${GS_BUILD}/GSJ.816"
+    COMMAND sh -c "\"$0\" -t oodos -O -I \"$1\" -o \"$2\" -m \"$2.map\" \"$3\" \"$4\" 2> \"$2.warn\" || { cat \"$2.warn\"; exit 1; }; if [ -s \"$2.warn\" ]; then cat \"$2.warn\"; exit 1; fi"
+            "${OOGS_OOCC}/bin/cl65" "${OOGS_SRC}/include" "${GS_BUILD}/GSJ.816" "${GS_TEST}/progs/gsj.c" "${GS_LIB}"
+    DEPENDS "${GS_TEST}/progs/gsj.c" "${GS_LIB}" ${GS_HEADERS}
+    COMMENT "GSJ.816, OOGS's jobs sample, with oogs.lib"
+    VERBATIM)
+add_custom_command(
+    OUTPUT "${GS_BUILD}/GSJH.816"
+    COMMAND sh -c "\"$0\" -t oodos -O --asm-define GSR_HOLD -c -o \"$2.hold.o\" \"$5\" 2> \"$2.warn\" || { cat \"$2.warn\"; exit 1; }; \"$0\" -t oodos -O -DGSJ_HOLD -I \"$1\" -o \"$2\" -m \"$2.map\" \"$3\" \"$2.hold.o\" \"$4\" 2>> \"$2.warn\" || { cat \"$2.warn\"; exit 1; }; if [ -s \"$2.warn\" ]; then cat \"$2.warn\"; exit 1; fi"
+            "${OOGS_OOCC}/bin/cl65" "${OOGS_SRC}/include" "${GS_BUILD}/GSJH.816" "${GS_TEST}/progs/gsj.c" "${GS_LIB}"
+            "${OOGS_SRC}/src/gsr_col.s"
+    DEPENDS "${GS_TEST}/progs/gsj.c" "${OOGS_SRC}/src/gsr_col.s" "${GS_LIB}" ${GS_HEADERS}
+    COMMENT "GSJH.816, the jobs sample with the walk's hold (test 19)"
+    VERBATIM)
+
+# The card: the shell, GST.816, GSG.816, GSX.816, GSN.816, GSR.816, GSJ.816 and GSJH.816 in /System/Commands, G3's
+# files in /GS and GSN's in SYSTEM.OOF's root; SYSTEM.OOF of 4 MB for them.
 add_custom_command(
     OUTPUT "${GS_BUILD}/card.img"
     COMMAND "${Python3_EXECUTABLE}" -I "${MKSYSCARD}" ${SYSCARD_ARGS} --command "GST.816=${GS_BUILD}/GST.816"
             --command "GSG.816=${GS_BUILD}/GSG.816" --command "GSX.816=${GS_BUILD}/GSX.816"
-            --command "GSN.816=${GS_BUILD}/GSN.816" --command "GSR.816=${GS_BUILD}/GSR.816" ${GS_DATA_ARGS}
+            --command "GSN.816=${GS_BUILD}/GSN.816" --command "GSR.816=${GS_BUILD}/GSR.816"
+            --command "GSJ.816=${GS_BUILD}/GSJ.816" --command "GSJH.816=${GS_BUILD}/GSJH.816" ${GS_DATA_ARGS}
             --data "GSNBIG.SMP=${GS_BUILD}/GSNBIG.SMP" --data "GSNSTRM.RAW=${GS_BUILD}/GSNSTRM.RAW"
             --size 4M "${GS_BUILD}/card.img"
     DEPENDS ${SYSCARD_DEPS} "${GS_BUILD}/GST.816" "${GS_BUILD}/GSG.816" "${GS_BUILD}/GSX.816" ${GS_DATA_PATHS}
             "${GS_BUILD}/GSN.816" "${GS_BUILD}/GSNBIG.SMP" "${GS_BUILD}/GSNSTRM.RAW" "${GS_BUILD}/GSR.816"
-    COMMENT "OOGS's tests' card: the shell, GST.816, GSG.816, GSX.816, GSN.816, GSR.816, G3's files and GSN's"
+            "${GS_BUILD}/GSJ.816" "${GS_BUILD}/GSJH.816"
+    COMMENT "OOGS's tests' card: the shell, GST.816 to GSJH.816, G3's files and GSN's"
     VERBATIM)
 add_custom_target(gs_card DEPENDS "${GS_BUILD}/card.img")
 add_dependencies(gs_card oo2_card oo2_oofsbin oo2_progs)
@@ -101,7 +122,8 @@ add_custom_target(gs_tests)
 # The tests, by the rig's oo2_progtest: test_NAME.cpp as the test gs_NAME (in n shares, gs_NAME_KofN, each given its
 # share as OODOS_SHARE). CARDS gs_card: each waits for OOGS's card alone (the kernel, OOFS.BIN, the shell), not the
 # rig's own cards, which no test here boots and whose CP/M images need cpmtools.
-set(GS_DEFS CARDS gs_card OOGS_CARD="${GS_BUILD}/card.img" OOGS_OO2_KIT_15="${OO2_KIT_15}")
+set(GS_DEFS CARDS gs_card OOGS_CARD="${GS_BUILD}/card.img" OOGS_OO2_KIT_15="${OO2_KIT_15}"
+    OOGS_OO2_KIT_16="${OO2_KIT_16}")
 oo2_progtest(gs_core SHARES 3 SOURCE "${GS_TEST}/test_core.cpp" ${GS_DEFS})
 oo2_progtest(gs_draw SHARES 3 SOURCE "${GS_TEST}/test_draw.cpp" ${GS_DEFS})
 oo2_progtest(gs_xfer SOURCE "${GS_TEST}/test_xfer.cpp" ${GS_DEFS})
@@ -110,6 +132,8 @@ oo2_progtest(gs_sound SHARES 3 SOURCE "${GS_TEST}/test_sound.cpp" ${GS_DEFS})
 oo2_progtest(gs_render SOURCE "${GS_TEST}/test_render.cpp" ${GS_DEFS})
 target_sources(test_gs_render PRIVATE "${OOGS_SRC}/src/gsr_ref.c")
 target_include_directories(test_gs_render PRIVATE "${OOGS_SRC}/include" "${OOGS_SRC}/src" "${GS_TEST}/progs")
-foreach(t core draw xfer sound render)
+# G1's jobs (oogs issue 23): on kit oo2/0.16, the dual-816 card, CPU 1 on and off.
+oo2_progtest(gs_jobs SOURCE "${GS_TEST}/test_jobs.cpp" ${GS_DEFS})
+foreach(t core draw xfer sound render jobs)
     add_dependencies(gs_tests test_gs_${t})
 endforeach()

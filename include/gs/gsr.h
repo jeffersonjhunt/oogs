@@ -140,6 +140,20 @@ struct gsr_col {
  * drawn); GS_E_UNSUPP (gsr_path GSR_CARD: no card path yet); gss_lock's others. */
 unsigned gsr_cols(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigned n);
 
+/* gsr_cols from a job (gs/gsj.h): posts c[0] to c[n - 1] of texture `t` into set `s`'s view, whose top left is at
+ * `addr` (24 bits) in the target: the frame in memory's (a frame of the same pitch, double-buffered, may be named), or
+ * the surface's as the main thread locked it before gsj_go (its gss_lock address plus the view's y0 * pitch + x0).
+ * The posts drawn (walked, those wholly clipped among them) come back in *posts (may be 0): n after a success, after
+ * an error those before the one refused. **Job-safe:** it locks no surface, touches no surface table and writes no
+ * field of the set but its table of scalers, so parts on both CPUs may draw into one view at once, each its own
+ * columns. A height not made yet is made under one lock (two parts that meet it together make it once); a program
+ * that makes every height at load time (docs/rendering.md) never takes it.
+ *
+ * Errors: GS_E_INIT; GS_E_BADARG (as gsr_cols's, and addr 0, past 24 bits, or the view from it not within one bank);
+ * GS_E_NOMEM, GS_E_FULL (a scaler couldn't be made); GS_E_UNSUPP (gsr_path GSR_CARD). */
+unsigned gsr_cols_at(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigned n, unsigned long addr,
+                     unsigned *posts);
+
 /* The path for every gsr_cols after it, until gs_shutdown (gs_init starts at GSR_AUTO), as gst_path is for
  * transfers. Errors: GS_E_INIT, GS_E_BADARG (another value), GS_E_UNSUPP (GSR_CARD without caps GSC2_SCOL: today,
  * always; the path is unchanged). */

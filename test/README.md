@@ -17,7 +17,7 @@ Each test waits for OOGS's card alone: the rig's own cards are not built (the ri
 `CARDS gs_card`, in [oo2/tests.cmake](oo2/tests.cmake)), and the rig is configured with `OODOS_CPMTOOLS=here`, so
 nothing here needs Docker.
 
-`make test-oo2` builds `build/oogs.lib` (by oocc at `OOCC_PIN`, 1.11.0, unless `OOCC` names another), takes oodos at
+`make test-oo2` builds `build/oogs.lib` (by oocc at `OOCC_PIN`, 1.15.0, unless `OOCC` names another), takes oodos at
 `OODOS_PIN` by `git archive` from `OODOS` (nothing there changes), and builds the rig with
 [oo2/tests.cmake](oo2/tests.cmake): `GST.816`, the test program ([oo2/progs/gst.c](oo2/progs/gst.c)), linked with
 the library by the same oocc, on a card with OODOS's shell; then runs `gs_` tests (`ONLY`, ctest's `-R`, picks
@@ -66,6 +66,18 @@ when asked, and prints the machine's times and the memory the scalers take, chec
 
 ```
 OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-ooe-<ci/ooe-6502.pin's first 12>-build/test_gs_render
+```
+
+G1's jobs are [oo2/test_jobs.cpp](oo2/test_jobs.cpp) with `GSJ.816` ([oo2/progs/gsj.c](oo2/progs/gsj.c), the
+sample) on kit `oo2/0.16`, the dual-816 card, with CPU 1 on and off: the oocs wiki's "OODOS threads and OOGS jobs",
+tests 16 to 20. Where a thread must be held, it spins in its own code on a byte the test writes through the
+emulator's memory, and the test waits on what the program says, its bytes, or a kernel record's state (asleep on
+`WQ_ADDR`). Test 19 holds a part between the walk's two reads of a scaler entry: `GSJH.816` is the same program
+linked with `src/gsr_col.s` built with `GSR_HOLD` ([oo2/tests.cmake](oo2/tests.cmake)), which is never in
+`oogs.lib`. The sample's speedup on two CPUs is a measurement, printed and checked by nothing:
+
+```
+OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-ooe-<ci/ooe-6502.pin's first 12>-build/test_gs_jobs
 ```
 
 `make test-host` (part of `make gate`) also runs [host/segments.sh](host/segments.sh): it takes each object out of

@@ -9,6 +9,10 @@
 ; column's offset in it, and A 8 bits. A scaler is called by pushing the return address and the scaler's entry (its
 ; address less one) and an RTL into it: its own RTL comes back.
 ;
+; A scaler's entry is read bank first, and its low word only once the bank isn't 0 (oogs issue 23): gs__gsr_make writes
+; the bank last, under its lock, so a part on the other CPU (gsr_cols_at, from a job) never enters a half-made entry.
+; A miss calls the maker, which looks at the entry again under the lock: two parts that miss together make it once.
+;
 ; The job's texture fields are read once a call into the walk's own words on the stack (oogs issue 19): the texture's
 ; address, the address of the last texture column allowed (the address plus texlim), and banklim. Each post's tex is
 ; read once: its address is tex plus the texture's, and tex is at most texlim when that address is at most the last
@@ -189,14 +193,19 @@ xpos:   ldy     #J_WIDTH
         lda     [r6],y
 :       asl     a               ; 2h: the entry's offset from the table less 4
         tay
-        lda     [r5],y
-        sta     z:r3
-        iny
-        iny
+        iny                     ; its bank first (oogs issue 23): the maker writes it last, so once it isn't 0 the
+        iny                     ; entry is whole, though another CPU's part made it
         lda     [r5],y
         and     #$00FF
+.ifdef GSR_HOLD
+        jsr     hold            ; (the tests' build: test 19's hold, between the two reads)
+.endif
         beq     miss            ; bank 0: not made yet
         sta     z:r3+2
+        dey                     ; then its low word
+        dey
+        lda     [r5],y
+        sta     z:r3
 
 draw:   lda     z:r7+2          ; X: the view's top left plus x; r2 the end
         clc
@@ -315,6 +324,47 @@ exit:   pha
         sta     z:r4+2
         tya
         rtl
+
+; ---- the tests' hold (GSR_HOLD: test/oo2/tests.cmake's GSJH.816 alone, never oogs.lib) -----------------------------
+;
+; Test 19 of the oocs wiki's "OODOS threads and OOGS jobs" holds a part between the walk's two reads of a scaler
+; entry, its bank read and its low word not yet. The program's gs__hold: a word, the height to hold at (0: none);
+; a byte the first walker to reach it there with that height claims (the locked TSB of $80), then spins until the
+; byte after is not 0, which the test writes through the emulator's memory. A, Y, the flags and DBR kept: Y is 2h + 2.
+
+.ifdef GSR_HOLD
+        .import _gs__hold
+hold:   php
+        pha
+        phy
+        phb
+        sep     #$20
+        .a8
+        lda     #^_gs__hold
+        pha
+        plb
+        rep     #$20
+        .a16
+        tya                     ; 2h + 2: h + 1, less 1
+        lsr     a
+        dec     a
+        cmp     a:_gs__hold
+        bne     @no
+        sep     #$20
+        .a8
+        lda     #$80
+        tsb     a:_gs__hold+2
+        bne     @no8            ; another walker holds, or held
+@spin:  lda     a:_gs__hold+3
+        beq     @spin
+@no8:   rep     #$20
+        .a16
+@no:    plb
+        ply
+        pla
+        plp
+        rts
+.endif
 
 ; ---- the run walk: gs__gsr_rwalk -------------------------------------------------------------------------------------
 ;
@@ -646,10 +696,8 @@ rxpos:  cmp     L_WIDTH,s
         bne     slook
         jmp     rtop            ; the height looked up last: r1 and what's kept are its
 
-slook:  lda     L_H2,s          ; the scaler
+slook:  lda     L_H2,s          ; the scaler: its bank first, its low word once that isn't 0 (as the post walk)
         tay
-        lda     [r5],y
-        sta     z:r3
         iny
         iny
         lda     [r5],y
@@ -661,7 +709,9 @@ slook:  lda     L_H2,s          ; the scaler
         beq     slook
         jmp     rexit
 :       sta     C_SBK,s
-        lda     z:r3
+        dey
+        dey
+        lda     [r5],y
         sta     C_SLO,s
 
 rlook:  lda     L_RTLO,s        ; the run table

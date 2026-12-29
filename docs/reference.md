@@ -5,7 +5,8 @@ OOGS ("GS") is a static library a program links: `build/oogs.lib`, with the head
 surfaces (`gss_`), transfers (`gst_`), and input and timing (`gsi_`); [drawing.md](drawing.md) covers G2: draw lists
 (`gsl_`) and sprites, tiles and fonts (`gsp_`); [transfers.md](transfers.md) covers G3: transfers by DMA, loads from
 files, and how data moves on the OO-2, sound's loads and streams too; [sound.md](sound.md) covers G4: sound (`gsn_`);
-[rendering.md](rendering.md) covers G5: scaled columns and runs (`gsr_`: walls, sprites, overlays). The headers say
+[rendering.md](rendering.md) covers G5: scaled columns and runs (`gsr_`: walls, sprites, overlays); [jobs.md](jobs.md)
+covers jobs (`gsj_`): a frame's work on both CPUs. The headers say
 the same of each call, beside its declaration; where the two differ, that is a fault to fix.
 
 - [Building a program with GS](#building-a-program-with-gs)
@@ -16,11 +17,13 @@ the same of each call, beside its declaration; where the two differ, that is a f
 - [Surfaces: gss_](#surfaces-gss_)
 - [Transfers: gst_](#transfers-gst_)
 - [Input and timing: gsi_](#input-and-timing-gsi_)
+- [Which calls a job may make](#which-calls-a-job-may-make)
 - [What today's OODOS sets the limits of](#what-todays-oodos-sets-the-limits-of)
 
 ## Building a program with GS
 
-GS needs OOCC 1.11.0 or later, and OODOS 2.12 or later (screen modes) on the OO-2:
+GS needs OOCC 1.15.0 or later (its scalers' lock is a C11 mutex, `<threads.h>`), and OODOS 2.12 or later (screen
+modes) on the OO-2; jobs run on more than one CPU from OODOS 2.17 (threads):
 
 ```
 cl65 -t oodos -O -I <oogs>/include -o GAME.816 game.c <oogs>/build/oogs.lib
@@ -372,6 +375,31 @@ frame is due a frame's time (`1000 / hz` ms, the remainder carried) after the on
 caught up: the next is due a whole frame after it. Wolfenstein 3D runs at 70, DOOM at 35, on a screen of 60.
 
 `unsigned gsi_sleep(unsigned ms)`: `TM_SLEEP`.
+
+## Which calls a job may make
+
+A program with threads (its own, or `gsj_`'s workers: [jobs.md](jobs.md)) calls GS from them only where a call is
+marked **job-safe**. Every other call is the **main thread**'s: the thread that called `gs_init`. Those keep shared
+tables, lock surfaces into the aperture, or make OODOS calls whose results GS reads back. A job draws into memory, or
+into a surface the main thread locked; the main thread uploads, flips and waits.
+
+| Calls | Mark |
+|---|---|
+| `gsr_cols_at` | job-safe: no surface locked, no field of the set written but its scalers' (each made under one lock) |
+| `gsr_col_ref`, `gsr_run_ref` | job-safe: plain C on what it is given |
+| `gst_copy` | job-safe: a copy in the program's memory |
+| `gss_addr` | job-safe for a surface the main thread holds locked |
+| `gsj_cpus`, `gsj_done` | job-safe: they read bytes |
+| `gsj_open`, `gsj_close`, `gsj_begin`, `gsj_add`, `gsj_go`, `gsj_wait` | main thread (one batch out at a time, the main thread's) |
+| `gs_init`, `gs_caps`, `gs_shutdown` | main thread |
+| every `gsd_` call | main thread (`gsd_flip` and `gsd_vsync` sleep there while a worker runs on) |
+| `gss_alloc`, `gss_free`, `gss_lock`, `gss_unlock`, `gss_unmap_all` | main thread |
+| `gst_upload`, `gst_download`, `gst_path`, `gst_fload`, `gst_fload_path` | main thread (DMA runs beside the CPUs) |
+| every `gsi_` call | main thread |
+| every `gsl_` call | main thread |
+| every `gsp_` call | main thread |
+| every `gsn_` call | main thread |
+| `gsr_open`, `gsr_close`, `gsr_info`, `gsr_tex_open`, `gsr_tex_close`, `gsr_cols`, `gsr_path`, `gsr_runs` | main thread (`gsr_cols` and `gsr_runs` lock their surface and write the set's `posts`) |
 
 ## What today's OODOS sets the limits of
 

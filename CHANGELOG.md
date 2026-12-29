@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Jobs: a frame's work on both CPUs** (oogs#23, step G1 of the oocs wiki's "OODOS threads and OOGS jobs", on
+  OODOS 2.17's threads; [docs/jobs.md](docs/jobs.md)):
+  - **`gsj_`** (`gs/gsj.h`): a batch of jobs, each split into parts that run on the workers and on the caller of
+    `gsj_wait`; `gsj_open` starts one worker for each CPU beyond the first (C11 threads, joinable, their IDs kept),
+    and `gsj_close` tells them to quit and joins each by its ID, never `TH_JOIN` 0, so the game's own threads are
+    left alone. Every value the CPUs share is a byte: parts claimed by the card's locked `TSB`, finished by a locked
+    `DEC`, workers asleep in `TH_WAIT` on a generation. On one CPU the same calls run every part in turn. It needs
+    no `gs_init`, so a program that calls OODOS itself links it alone.
+  - **`gsr_cols_at`**: `gsr_cols` from a job, into the view at an address, with no surface locked and no field of the
+    set written but its scalers'. A new height is made under one lock (`gs__mklk`), the entry looked at again under
+    it; the walk (and `gsr_runs`') reads a scaler entry's bank first and its address only once the bank isn't 0.
+  - **The reference marks every call** "job-safe" or "main thread" ([docs/reference.md](docs/reference.md)).
+  - **The sample**, `GSJ.816` (test/oo2/progs/gsj.c): a view in 8 parts, the same frames on one CPU and two, and its
+    speedup measured (1.72 times on the emulated card, reported, not pinned).
+  - **The pins:** oocc 1.15.0 (its `<threads.h>`: GS's minimum now) and OODOS 2.17 (`oodos-2.17`), whose rig boots kit
+    oo2/0.16, the dual-816 card.
 - **`gsr_cols` reads the texture's bank once a call** (oogs#19, part of G5): the walk copies the job's texture
   fields (the texture's address, the last column's address and banklim) to words of its own on the stack at the
   start, and reads each post's `tex` once: two long loads a post for the texture, where there were nine. What is
