@@ -44,7 +44,9 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
 - **Pins:** `OOCC_PIN` (oocc 1.11.0) and `OODOS_PIN` (the oodos whose rig runs the tests, and whose `oocc.sh` builds
   oocc), both commits on their repositories' `main`, in the Makefile; and the emulator, ooe-6502, a commit on its
   `main`, in [ci/ooe-6502.pin](ci/ooe-6502.pin). **To move the emulator's pin:** the new commit's whole id in that
-  file, on a branch of its own or with the change that needs it, and that branch's gate with `test-oo2`. What
+  file, on a branch of its own or with the change that needs it, and that branch's gate with no `--args`. The
+  rig's build folder carries that pin in its name (the Makefile's `RIG_BUILD`), so at a desk a move starts from a
+  new folder and never boots the old emulator's kits. What
   oodos's rig is built from (its own oocc, oofs, oobasic, ooap) is pinned by oodos, and moves with `OODOS_PIN`.
 - **Tests:** `make test-oo2 OODOS=<oodos> OOE_6502_BUILD=<build>` ([test/README.md](test/README.md)): GST.816 on
   oodos's rig at `OODOS_PIN`, on the emulated OO-2 (ooe-6502), against OODOS 2 and the OO-2's cards. Each step
@@ -62,18 +64,21 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
       forge.py gate start oogs --ref BRANCH --sha "$(git rev-parse HEAD)" --args "PART..."    # prints the run
       forge.py gate wait oogs RUN --limit 1500     # 0 passed, 1 ended and did not pass, 4 still going: wait again
 
-  `--args` is what follows `sh ci/check.sh` in the job: `test-host` for a change the host checks cover alone
-  (`src/gsr_ref.c`'s scalers and tables, the segments), `test-oo2` for the library or its tests on the OO-2,
-  `build` for the library and headers alone; with no `--args`, the whole gate, which is what a change to the
-  library gets. The mark `gate` on the commit, with the arguments in it, and the run's page are the record. A run
-  can wait many minutes for the build host's lock before it starts.
+  `--args` is what follows `sh ci/check.sh` in the job. **With no `--args`, the whole gate, which is what these
+  get:** a change to the library (anything in the Makefile's `MODULES` or `ASM`, `src/gsr_ref.c` included, and its
+  headers), a move of any pin (`OODOS_PIN`, `OOCC_PIN`, `ci/ooe-6502.pin`), and a change to the gate's own files
+  (`ci/check.sh`, the Makefile, the workflow, `tools/builder/Dockerfile`); when unsure, no `--args`. Otherwise
+  name the parts the change touches: `test-oo2` for a change to the tests on the OO-2 alone (`test/oo2/`),
+  `test-host` for one to the host checks alone (`test/host/`). The mark `gate` on the commit, with the arguments
+  in it, and the run's page are the record. A run can wait many minutes for the build host's lock before it
+  starts.
   - **In a job nothing comes from a desk:** the emulator is ooe-6502 at [ci/ooe-6502.pin](ci/ooe-6502.pin), its
     test API's library built in the job as oocs's `tools/ooe-gate.sh` builds it; oodos, oocc and what the rig is
     built from are fetched at their pins from the job's own server. Nothing is taken from oocs's tools.
   - **Not run in a job: nothing of `make gate`.** A job has no Docker, and the gate needs none: oodos's rig makes
-    its own CP/M images in Docker, but no `gs_` test boots a card of the rig's, so each waits for OOGS's card
-    alone (`gs_test`, [test/oo2/tests.cmake](test/oo2/tests.cmake)), and the rig's configure, which asks for a
-    `docker`, is given a name that is never run where there is none (the Makefile's `DOCKER`).
+    its own CP/M images by cpmtools, but no `gs_` test boots a card of the rig's, so each waits for OOGS's card
+    alone (the rig's `oo2_progtest` with `CARDS gs_card`, [test/oo2/tests.cmake](test/oo2/tests.cmake)), and the
+    Makefile configures the rig with `OODOS_CPMTOOLS=here`, so it asks for no `docker`.
   - **The fallback, when the runner is out of reach:** `gate.sh --host any LOG sh ci/check.sh` (the fleet's gate
     tool), or `sh ci/check.sh` at a desk; or the gate as it was, with checkouts beside this one:
     `make gate OODOS=<oodos> OOE_6502_BUILD=<build>`, the build from oocs's

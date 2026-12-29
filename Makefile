@@ -12,14 +12,18 @@
 # they are called by full path. A compiler warning fails the build.
 BUILD      ?= build
 OODOS      ?= ../oodos
-OODOS_PIN  ?= 40c7d0a8cf6b69227b6f4b0e0e5e931d875a975a
+OODOS_PIN  ?= e39b9b592a96bb59eeade421ac226af774e844d3
 OOCC_PIN   ?= f22f5e580a6069cff22bc712b16d3cbea1e29163
 OODOS_SRC   = $(abspath $(BUILD))/oodos-$(OODOS_PIN)
+# The rig's build folder carries the emulator's pin (ci/ooe-6502.pin) as well as oodos's: the rig keeps the kits'
+# paths in its cache, so a folder made for one emulator would boot its kits again after the pin moves.
+OOE_PIN     = $(shell head -c 12 ci/ooe-6502.pin)
+RIG_BUILD   = $(OODOS_SRC)-ooe-$(OOE_PIN)-build
 JOBS       ?= $(shell echo $$((($$(nproc) + 1) / 2)))
 ONLY       ?= ^gs_
-# The rig's configure asks for a docker, for its CP/M images, which no gs_ test uses: where there is none (a job on
-# the fleet's runner has no Docker), it is given a name that is never run.
-DOCKER     ?= $(or $(shell command -v docker),no-docker)
+# OODOS_CPMTOOLS=here: the rig asks for no Docker. Its CP/M images are made by cpmtools, and no gs_ test needs them:
+# each waits for OOGS's card alone (test/oo2/tests.cmake). A job on the fleet's runner has no Docker.
+RIG_ENV     = OODOS_CPMTOOLS=here
 
 MODULES     = gs gsd gss gst gsi gsl gsp gsn gsr gsr_ref
 ASM         = copy gsr_col
@@ -71,11 +75,10 @@ $(BUILD)/headers.ok: $(HEADERS) $(BUILD)/oocc.txt
 # The tests (test/README.md): on oodos's rig at OODOS_PIN, given this tree (OOGS_SRC) and this oocc (OOGS_OOCC).
 test-oo2: $(BUILD)/oogs.lib
 	@test -n "$(OOE_6502_BUILD)" || { echo "test-oo2: OOE_6502_BUILD names no ooe-6502 build (test/README.md)" >&2; exit 1; }
-	cmake -S $(OODOS_SRC)/test/oo2 -B $(OODOS_SRC)-build -Dooe-6502_DIR=$(OOE_6502_BUILD) \
-	    -DOODOS_OUTSIDE=$(CURDIR)/test/oo2/tests.cmake -DOOGS_SRC=$(CURDIR) -DOOGS_OOCC=$$(cat $(BUILD)/oocc.txt) \
-	    -DOODOS_DOCKER=$(DOCKER)
-	cmake --build $(OODOS_SRC)-build -j $(JOBS) --target gs_tests
-	ctest --test-dir $(OODOS_SRC)-build -j $(JOBS) --no-tests=error --output-on-failure -R '$(ONLY)'
+	$(RIG_ENV) cmake -S $(OODOS_SRC)/test/oo2 -B $(RIG_BUILD) -Dooe-6502_DIR=$(OOE_6502_BUILD) \
+	    -DOODOS_OUTSIDE=$(CURDIR)/test/oo2/tests.cmake -DOOGS_SRC=$(CURDIR) -DOOGS_OOCC=$$(cat $(BUILD)/oocc.txt)
+	$(RIG_ENV) cmake --build $(RIG_BUILD) -j $(JOBS) --target gs_tests
+	ctest --test-dir $(RIG_BUILD) -j $(JOBS) --no-tests=error --output-on-failure -R '$(ONLY)'
 
 # The host checks. test/host/gsr_check.c: every scaler gsr_ref.c makes, run in a model of the 65816, against
 # gsr_col_ref and the pixel rule, by the host's C compiler (HOSTCC), C99, a warning failing it. test/host/segments.sh:

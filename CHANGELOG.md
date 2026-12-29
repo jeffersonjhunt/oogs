@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`OODOS_PIN` at oodos's rig without Docker** (oogs#26): oodos e39b9b59, whose rig asks for no Docker under
+  `OODOS_CPMTOOLS=here` and whose `oo2_progtest` takes `CARDS`. OOGS's tests are the rig's `oo2_progtest` with
+  `CARDS gs_card`, no longer a copy of it, and the Makefile's `DOCKER` stand-in is gone. The rig's build folder
+  carries the emulator's pin too, so a move of `ci/ooe-6502.pin` at a desk starts from a new folder. AGENTS.md:
+  a change to the library, a pin or the gate's files gets the whole gate.
 - **The gate runs on the fleet's Actions runner** (oogs#24): the gate of record is a run of `sh ci/check.sh` there,
   in OOGS's own builder image (`tools/builder/`, `.gitea/workflows/gate.yaml`: the sdlc gate scaffold's).
   `ci/check.sh` is `make gate`, or the parts named (`build`, `test-host`, `test-oo2`; another name is refused), with

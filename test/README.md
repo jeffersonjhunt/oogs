@@ -13,8 +13,9 @@ or, with checkouts beside this one and an ooe-6502 build of your own (oocs's `to
 make test-oo2 OODOS=<an oodos checkout> OOE_6502_BUILD=<the build>
 ```
 
-Each test waits for OOGS's card alone: the rig's own cards are not built (`gs_test` in
-[oo2/tests.cmake](oo2/tests.cmake)), so nothing here needs Docker.
+Each test waits for OOGS's card alone: the rig's own cards are not built (the rig's `oo2_progtest` with
+`CARDS gs_card`, in [oo2/tests.cmake](oo2/tests.cmake)), and the rig is configured with `OODOS_CPMTOOLS=here`, so
+nothing here needs Docker.
 
 `make test-oo2` builds `build/oogs.lib` (by oocc at `OOCC_PIN`, 1.11.0, unless `OOCC` names another), takes oodos at
 `OODOS_PIN` by `git archive` from `OODOS` (nothing there changes), and builds the rig with
@@ -33,7 +34,7 @@ has them, firmware 1.0 and 1.1 alike, so the rig can't make the refusal. Its mea
 reaches the card runs only when asked, and prints the times, checking none of them:
 
 ```
-OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-build/test_gs_xfer
+OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-ooe-<ci/ooe-6502.pin's first 12>-build/test_gs_xfer
 ```
 
 G4's sound is [oo2/test_sound.cpp](oo2/test_sound.cpp) with `GSN.816` ([oo2/progs/gsn.c](oo2/progs/gsn.c)), at the
@@ -64,7 +65,7 @@ run whose table can't be made, and one whose scaler can't be made either, each a
 when asked, and prints the machine's times and the memory the scalers take, checking none of them:
 
 ```
-OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-build/test_gs_render
+OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-ooe-<ci/ooe-6502.pin's first 12>-build/test_gs_render
 ```
 
 `make test-host` (part of `make gate`) also runs [host/segments.sh](host/segments.sh): it takes each object out of
