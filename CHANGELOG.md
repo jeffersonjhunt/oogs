@@ -4,8 +4,8 @@
 
 - **`gsr_cols` reads the texture's bank once a call** (oogs#19, part of G5): the walk copies the job's texture
   fields (the texture's address, the last column's address and banklim) to words of its own on the stack at the
-  start, and reads each post's `tex` once: two long loads a post for the texture, where there were nine. What is drawn is the
-  same. `gsr_runs`' walk copied its fields already.
+  start, and reads each post's `tex` once: two long loads a post for the texture, where there were nine. What is
+  drawn is the same. `gsr_runs`' walk copied its fields already.
 - **`OODOS_PIN` at oodos's rig without Docker** (oogs#26): oodos e39b9b59, whose rig asks for no Docker under
   `OODOS_CPMTOOLS=here` and whose `oo2_progtest` takes `CARDS`. OOGS's tests are the rig's `oo2_progtest` with
   `CARDS gs_card`, no longer a copy of it, and the Makefile's `DOCKER` stand-in is gone. The rig's build folder
