@@ -1,6 +1,7 @@
 # OOGS's tests on OODOS, for oodos's test/oo2/CMakeLists.txt to include (its OODOS_OUTSIDE): `make test-oo2` runs them
-# (test/README.md). From the rig: oo2_progtest, the card builder's SYSCARD_ARGS and SYSCARD_DEPS, and the kits. From
-# this repository: OOGS_SRC (its tree) and OOGS_OOCC (the oocc that built build/oogs.lib, which links GST.816 too).
+# (test/README.md). From the rig: its headers, the kernel's card, the card builder's SYSCARD_ARGS and SYSCARD_DEPS, and
+# the kits. From this repository: OOGS_SRC (its tree) and OOGS_OOCC (the oocc that built build/oogs.lib, which links
+# GST.816 too).
 set(GS_TEST "${CMAKE_CURRENT_LIST_DIR}")
 set(GS_BUILD "${CMAKE_CURRENT_BINARY_DIR}/oogs-test")
 set(GS_LIB "${OOGS_SRC}/build/oogs.lib")
@@ -97,11 +98,31 @@ add_custom_target(gs_card DEPENDS "${GS_BUILD}/card.img")
 add_dependencies(gs_card oo2_card oo2_oofsbin oo2_progs)
 add_custom_target(gs_tests)
 
-# gs_test(NAME [SHARES n] [DEFS...]): test_NAME.cpp, as the test gs_NAME.
+# gs_test(NAME [SHARES n]): test_NAME.cpp, as the test gs_NAME (in n shares, gs_NAME_KofN, each given its share as
+# OODOS_SHARE). It is the rig's oo2_progtest but for what it waits for: OOGS's card alone (gs_card: the kernel,
+# OOFS.BIN, the shell), not the rig's own cards (oo2_cards), which no test here boots and whose CP/M images are made
+# by cpmtools in Docker: a job on the fleet's runner has no Docker. OODOS_PROGCARD is named for kernel_rig.h, which
+# says it; the file is not made here.
 function(gs_test name)
-    oo2_progtest(gs_${name} SOURCE "${GS_TEST}/test_${name}.cpp" ${ARGN} OOGS_CARD="${GS_BUILD}/card.img"
-                 OOGS_OO2_KIT_15="${OO2_KIT_15}")
+    cmake_parse_arguments(PARSE_ARGV 1 P "" "SHARES" "")
+    add_executable(test_gs_${name} "${GS_TEST}/test_${name}.cpp")
     add_dependencies(test_gs_${name} gs_card)
+    target_link_libraries(test_gs_${name} PRIVATE ooe::test_api)
+    target_include_directories(test_gs_${name} PRIVATE "${OODOS_ROOT}/oodos2/include" "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_options(test_gs_${name} PRIVATE -Wall -Wextra)
+    target_compile_definitions(test_gs_${name} PRIVATE OODOS_OO2_KIT="${OO2_KIT}"
+                               OODOS_CARD="${CMAKE_CURRENT_BINARY_DIR}/card.img"
+                               OODOS_BOOT_LBL="${KERNEL_BUILD}/BOOT.lbl"
+                               OODOS_PROGCARD="${CMAKE_CURRENT_BINARY_DIR}/progcard.img"
+                               OOGS_CARD="${GS_BUILD}/card.img" OOGS_OO2_KIT_15="${OO2_KIT_15}")
+    if(P_SHARES)
+        foreach(k RANGE 1 ${P_SHARES})
+            add_test(NAME gs_${name}_${k}of${P_SHARES} COMMAND test_gs_${name})
+            set_tests_properties(gs_${name}_${k}of${P_SHARES} PROPERTIES ENVIRONMENT "OODOS_SHARE=${k}/${P_SHARES}")
+        endforeach()
+    else()
+        add_test(NAME gs_${name} COMMAND test_gs_${name})
+    endif()
     add_dependencies(gs_tests test_gs_${name})
 endfunction()
 gs_test(core SHARES 3)

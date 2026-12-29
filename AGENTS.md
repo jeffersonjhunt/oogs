@@ -6,14 +6,14 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
 ## How work is run
 
 - This repository follows the rules across the OOCS repositories in the oocs repository's `AGENTS.md`, and the
-  **sdlc skill** (code-monkeys, 1.6.0 or later) with these settings:
+  **sdlc skill** (code-monkeys, 1.10.0 or later) with these settings:
 
   <!-- sdlc:begin -->
   tracker: gitea
   release.model: train
   roles.coordinator: claude-coord
   roles.builder: claude-builder
-  skill.min_version: 1.6.0
+  skill.min_version: 1.10.0
   setup.roles: coordinated
   setup.hub: oocs
   setup.model: none
@@ -42,21 +42,48 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
   in `LIBCODE2`, the second library bank, a bank of its own beside OOCLib's `LIBCODE` (`make test-host` checks every
   object); it calls OODOS through OOCC's `<oodos.h>` only.
 - **Pins:** `OOCC_PIN` (oocc 1.11.0) and `OODOS_PIN` (the oodos whose rig runs the tests, and whose `oocc.sh` builds
-  oocc), both commits on their repositories' `main`, in the Makefile.
+  oocc), both commits on their repositories' `main`, in the Makefile; and the emulator, ooe-6502, a commit on its
+  `main`, in [ci/ooe-6502.pin](ci/ooe-6502.pin). **To move the emulator's pin:** the new commit's whole id in that
+  file, on a branch of its own or with the change that needs it, and that branch's gate with `test-oo2`. What
+  oodos's rig is built from (its own oocc, oofs, oobasic, ooap) is pinned by oodos, and moves with `OODOS_PIN`.
 - **Tests:** `make test-oo2 OODOS=<oodos> OOE_6502_BUILD=<build>` ([test/README.md](test/README.md)): GST.816 on
   oodos's rig at `OODOS_PIN`, on the emulated OO-2 (ooe-6502), against OODOS 2 and the OO-2's cards. Each step
   ships its software path first and its hardware path when its gate opens. Tests wait on conditions, never on time.
-- **Gate:** `make gate OODOS=<oodos> OOE_6502_BUILD=<build>` (the build, the host check `make test-host`, and the
-  tests), once at a branch's end, through oocs's `tools/gate.sh`, with `OOE_6502_BUILD` from oocs's
-  `tools/ooe-gate.sh` (ooe-6502's `main`):
+- **Gate:** `sh ci/check.sh` ([ci/check.sh](ci/check.sh)): `make gate` (the build, the host check
+  `make test-host`, and the tests, `make test-oo2`) with what it takes from the other repositories fetched at their
+  pins, once at a branch's end. `sh ci/check.sh NAME...` runs only the parts named: `build`, `test-host`,
+  `test-oo2`; a name that is not one of them is an error, and nothing runs.
+- **The gate of record is a run on the fleet's Actions runner** (oogs issue 24): `sh ci/check.sh` on a fresh clone
+  of the pushed commit, in this repository's own builder image ([tools/builder/](tools/builder/README.md): its
+  Dockerfile is where a tool the gate needs goes), on a build host. **The job does not work out what changed;
+  whoever starts the run names the parts** (the owner, 2026-12-28). On the pushed commit, with the sdlc skill's
+  `forge.py`:
 
-  ```
-  eval "$(<oocs>/tools/ooe-gate.sh | tail -1)"; export EMU OOE_6502_BUILD
-  <oocs>/tools/gate.sh <log> make gate OODOS=<oodos> OOE_6502_BUILD=$OOE_6502_BUILD
-  ```
+      forge.py gate start oogs --ref BRANCH --sha "$(git rev-parse HEAD)" --args "PART..."    # prints the run
+      forge.py gate wait oogs RUN --limit 1500     # 0 passed, 1 ended and did not pass, 4 still going: wait again
 
-  A change to words alone is content: read your own diff. The gate's time has not been measured: write it here at
-  the next run.
+  `--args` is what follows `sh ci/check.sh` in the job: `test-host` for a change the host checks cover alone
+  (`src/gsr_ref.c`'s scalers and tables, the segments), `test-oo2` for the library or its tests on the OO-2,
+  `build` for the library and headers alone; with no `--args`, the whole gate, which is what a change to the
+  library gets. The mark `gate` on the commit, with the arguments in it, and the run's page are the record. A run
+  can wait many minutes for the build host's lock before it starts.
+  - **In a job nothing comes from a desk:** the emulator is ooe-6502 at [ci/ooe-6502.pin](ci/ooe-6502.pin), its
+    test API's library built in the job as oocs's `tools/ooe-gate.sh` builds it; oodos, oocc and what the rig is
+    built from are fetched at their pins from the job's own server. Nothing is taken from oocs's tools.
+  - **Not run in a job: nothing of `make gate`.** A job has no Docker, and the gate needs none: oodos's rig makes
+    its own CP/M images in Docker, but no `gs_` test boots a card of the rig's, so each waits for OOGS's card
+    alone (`gs_test`, [test/oo2/tests.cmake](test/oo2/tests.cmake)), and the rig's configure, which asks for a
+    `docker`, is given a name that is never run where there is none (the Makefile's `DOCKER`).
+  - **The fallback, when the runner is out of reach:** `gate.sh --host any LOG sh ci/check.sh` (the fleet's gate
+    tool), or `sh ci/check.sh` at a desk; or the gate as it was, with checkouts beside this one:
+    `make gate OODOS=<oodos> OOE_6502_BUILD=<build>`, the build from oocs's
+    `tools/ooe-gate.sh "$(cat ci/ooe-6502.pin)"`.
+  - **What stays off the runner:** the measurements ([test/README.md](test/README.md): `OODOS_MEASURE=1`), which
+    are no part of the gate and need a quiet named host.
+
+  A change to words alone is content: read your own diff. **What the gate takes:** 3 minutes in the builder image
+  on a 16-CPU desk (2026-12-28: `gs_render` is 2 of them), nothing cached; a build host's time is not measured
+  yet: write it here from the first runs. Reported, not pinned.
 - **Frozen:** nothing yet. Once programs link against it, OOGS's published calls and records (`gs_init`, the caps
   record, versioned by its length, and every record a call fills) only grow, as oocs's `AGENTS.md` says of every
   frozen interface.

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The gate runs on the fleet's Actions runner** (oogs#24): the gate of record is a run of `sh ci/check.sh` there,
+  in OOGS's own builder image (`tools/builder/`, `.gitea/workflows/gate.yaml`: the sdlc gate scaffold's).
+  `ci/check.sh` is `make gate`, or the parts named (`build`, `test-host`, `test-oo2`; another name is refused), with
+  oodos, oocc and what oodos's rig is built from fetched at their pins, and the emulator, ooe-6502, pinned in
+  `ci/ooe-6502.pin` and built there: nothing from checkouts beside this one, nor from oocs's tools. OOGS's tests on
+  the OO-2 wait for their own card alone, no longer for all of the rig's cards, so they need no Docker.
 - **OOGS's code in `LIBCODE2`** (oogs#21), the second library bank, not in `LIBCODE` beside OOCC's C library: a
   program has a bank for OOCLib and a bank for OOGS, and neither crowds the other. Every call across them was long
   already (`JSL`/`RTL`), so no call changed. A program linking OOGS has one fewer `CODE` segment, `CODE` to `CODE13`
