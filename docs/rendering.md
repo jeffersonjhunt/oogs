@@ -66,6 +66,7 @@ gsd_flip();
 | `gsr_tex_open(ram, bytes, &t)` | a texture: texels in the program's memory, across as many banks as they take, a column named by its offset. 32 at most |
 | `gsr_tex_close(t)` | the texture forgotten (GS keeps no copy: the program's memory is the texture) |
 | `gsr_cols(set, t, c, n)` | posts `c[0]` to `c[n - 1]` drawn, in order, a later one over an earlier |
+| `gsr_cols_at(set, t, c, n, addr, &posts)` | the same, from a job: into the view at `addr`, no surface locked ([From a job](#from-a-job-gsr_cols_at)) |
 | `gsr_path(path)` | `GSR_AUTO` (from `gs_init`), `GSR_SOFT`, or `GSR_CARD` (`GS_E_UNSUPP` until a card has the command) |
 | `gsr_runs(set, t, r, n)` | runs `r[0]` to `r[n - 1]` drawn, in order: parts of posts, each placed by its own top row or the set's ([Runs](#runs-sprites-overlays-anything-see-through)) |
 | `gsr_col_ref(dest, pitch, tex, texh, h, vh, rule, row0)` | one column by the pixel rule, in plain C: the rule's statement and the tests' oracle |
@@ -193,6 +194,24 @@ row at a time, with no address arithmetic of their own.
 
 The two cost the same to draw: the store through the aperture is no slower than one into memory (the times below).
 A frame in memory then costs its upload, about 4 ms for 64,000 bytes by DMA.
+
+## From a job: gsr_cols_at
+
+`gsr_cols` locks its surface and unlocks it (`gss_lock`'s plain counts and stamps) and writes the set's `posts`, so it
+is the main thread's alone. **`gsr_cols_at(set, t, c, n, addr, &posts)`** is the form a part of a job may call
+([jobs.md](jobs.md)): the same posts and pixels, into the view whose top left is at `addr`, the posts walked in
+`*posts` (as `gsr_info`'s `posts` says them). It locks no surface, touches no surface table, and writes no field of
+the set but its table of scalers, so 8 parts on two CPUs may draw one view at once, each its own columns.
+
+- **`addr`:** for a set on a surface, the surface's address as the main thread locked it (before `gsj_go`, unlocked
+  after `gsj_wait`) plus the view's `y0 * pitch + x0`; for a set on a frame in memory, that frame's view, or another
+  frame of the same pitch (a second buffer). The view from `addr` must lie in one bank (`GS_E_BADARG`).
+- **A height not made yet** is made under one lock (`gs__mklk`), and the maker looks at the entry again under it, so
+  two parts that meet a new height together make it once; the walk reads an entry's bank first and its address only
+  once the bank isn't 0, and the maker writes the bank last, so a part on the other CPU never enters a half-made
+  scaler. A program that makes every height at load time (below) never takes the lock.
+- **Errors** as `gsr_cols`'s, and `GS_E_BADARG` for `addr` 0, past 24 bits, or a view from it that crosses a bank;
+  never `GS_E_STATE` (it has no surface to check).
 
 ## The scalers, and the memory they take
 

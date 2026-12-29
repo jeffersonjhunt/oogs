@@ -11,8 +11,14 @@
  * run table's address, bank 0 not made) with the view's row offsets after it (y * pitch, y 0 to the view's height),
  * and, the first time a run of a height is drawn, that height's run table (gsr_gen.h's), in the blocks with the code.
  *
+ * Jobs (oogs issue 23): gsr_cols_at draws as gsr_cols does but into the address it is given, with no surface table
+ * and no field of the set touched but the scalers', so a part on any thread may call it. A height is made under one
+ * lock, gs__mklk (a C11 mutex: no OODOS call unless another thread holds it), and the entry looked at again under it,
+ * so two parts that miss together make it once; its bank is written last, and the walk reads the bank first.
+ *
  * Copyright (c) 2026 Jefferson J. Hunt. MIT licence (LICENSE).
  */
+#include <threads.h>
 #include "gs_int.h"
 #include "gsr_gen.h"
 
@@ -79,6 +85,9 @@ unsigned gs__gsr_walk(struct gs__gsr_job *j);
 unsigned gs__gsr_rwalk(struct gs__gsr_job *j);
 unsigned gs__gsr_make(gsr_set *s, unsigned h);
 unsigned gs__gsr_rmake(gsr_set *s, unsigned h);
+
+/* The makers' lock: every scaler and run table is made under it (a plain mutex, all 0 to start). */
+mtx_t gs__mklk;
 
 static gsr_set sets[NSETS];
 static gsr_tex texs[NTEX];
@@ -291,26 +300,34 @@ static uint32_t room(gsr_set *s, unsigned need, unsigned *e)
 
 unsigned gs__gsr_make(gsr_set *s, unsigned h)
 {
-    unsigned need = gs__gsr_bound(s->height, s->rule, s->row0, s->texh, h), len, e;
+    unsigned need, len, e;
     struct gs__gsr_gen g;
     uint32_t at;
-    uint8_t *entry;
+    uint8_t *entry = (uint8_t *)s->tbl + (h / 2u - 1u) * 4u;
     uint16_t lo;
 
+    mtx_lock(&gs__mklk);
+    if (entry[2]) {             /* made meanwhile, by a part on another thread */
+        mtx_unlock(&gs__mklk);
+        return GS_OK;
+    }
+    need = gs__gsr_bound(s->height, s->rule, s->row0, s->texh, h);
     at = room(s, need, &e);
-    if (!at)
+    if (!at) {
+        mtx_unlock(&gs__mklk);
         return e;
+    }
     gs__gsr_start(&g, s->pitch, s->height, s->rule, s->row0, s->texh, h);
     len = gs__gsr_emit((uint8_t *)at, &g);
     s->used += (uint16_t)len;
     s->code += len;
     ++s->heights;
     lo = (uint16_t)((uint16_t)at - 1u);     /* the RTL into it adds 1 (a block's code never starts at $0000) */
-    entry = (uint8_t *)s->tbl + (h / 2u - 1u) * 4u;
     entry[0] = (uint8_t)lo;
     entry[1] = (uint8_t)(lo >> 8);
     entry[3] = 0;
-    entry[2] = (uint8_t)(at >> 16);         /* last: the entry is whole once its bank isn't 0 */
+    entry[2] = (uint8_t)(at >> 16);         /* last: whole once its bank isn't 0 (the walk reads the bank first) */
+    mtx_unlock(&gs__mklk);
     return GS_OK;
 }
 
@@ -322,9 +339,12 @@ unsigned gs__gsr_rmake(gsr_set *s, unsigned h)
     uint32_t at;
     uint8_t *entry;
 
+    mtx_lock(&gs__mklk);        /* room() shares the set's blocks with the scalers a part may be making */
     at = room(s, need, &e);
-    if (!at)
+    if (!at) {
+        mtx_unlock(&gs__mklk);
         return e;
+    }
     len = gs__gsr_rtab((uint8_t *)at, s->pitch, s->height, s->rule, s->row0, s->texh, h);
     s->used += (uint16_t)len;
     s->table_bytes += len;
@@ -334,6 +354,7 @@ unsigned gs__gsr_rmake(gsr_set *s, unsigned h)
     entry[1] = (uint8_t)(at >> 8);
     entry[3] = 0;
     entry[2] = (uint8_t)(at >> 16);
+    mtx_unlock(&gs__mklk);
     return GS_OK;
 }
 
@@ -409,6 +430,28 @@ unsigned gsr_path(unsigned path)
     return GS_OK;
 }
 
+/* The walk's job: `list` of n posts or runs of t into s's view, its top left at a. */
+static void job_of(struct gs__gsr_job *j, gsr_set *s, const gsr_tex *t, const void *list, unsigned n, uint32_t a)
+{
+    j->list = (uint32_t)list;
+    j->n = (uint16_t)n;
+    j->width = s->width;
+    j->base = (uint16_t)a;
+    j->bank = (uint16_t)(a >> 16);
+    j->tbl = s->tbl - 4u;
+    j->hmax = s->hmax;
+    j->tex = t->ram;
+    j->texlim = t->bytes - s->texh;
+    j->banklim = (uint16_t)(0x10000ul - s->texh);
+    j->set = s;
+    j->rtbl = s->rtbl - 4u;
+    j->vrow = s->rtbl + (uint32_t)s->hmax * 2u;
+    j->vh = s->height;
+    j->texh = s->texh;
+    j->pitch = s->pitch;
+    j->pdbr = 0;
+}
+
 /* gsr_cols's and gsr_runs's checks, the target locked and the job filled, then the walk; the posts walked kept. */
 static unsigned walk(gsr_set *s, const gsr_tex *t, const void *list, unsigned n, int runs)
 {
@@ -443,23 +486,7 @@ static unsigned walk(gsr_set *s, const gsr_tex *t, const void *list, unsigned n,
     } else {
         a = s->mem;
     }
-    j.list = (uint32_t)list;
-    j.n = (uint16_t)n;
-    j.width = s->width;
-    j.base = (uint16_t)a;
-    j.bank = (uint16_t)(a >> 16);
-    j.tbl = s->tbl - 4u;
-    j.hmax = s->hmax;
-    j.tex = t->ram;
-    j.texlim = t->bytes - s->texh;
-    j.banklim = (uint16_t)(0x10000ul - s->texh);
-    j.set = s;
-    j.rtbl = s->rtbl - 4u;
-    j.vrow = s->rtbl + (uint32_t)s->hmax * 2u;
-    j.vh = s->height;
-    j.texh = s->texh;
-    j.pitch = s->pitch;
-    j.pdbr = 0;
+    job_of(&j, s, t, list, n, a);
     e = runs ? gs__gsr_rwalk(&j) : gs__gsr_walk(&j);
     s->posts = j.done;
     if (s->onsurf) {
@@ -478,4 +505,32 @@ unsigned gsr_cols(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigne
 unsigned gsr_runs(gsr_set *s, const gsr_tex *t, const struct gsr_run *r, unsigned n)
 {
     return walk(s, t, r, n, 1);
+}
+
+/* As gsr_cols, into the view whose top left is at addr, from any thread: no surface locked, no field of the set
+ * written but its scalers' (each made under gs__mklk), the posts drawn in *posts. */
+unsigned gsr_cols_at(gsr_set *s, const gsr_tex *t, const struct gsr_col *c, unsigned n, unsigned long addr,
+                     unsigned *posts)
+{
+    struct gs__gsr_job j;
+    unsigned e;
+
+    if (posts)
+        *posts = 0;
+    if (!gs__inited)
+        return GS_E_INIT;
+    if (!set_ok(s) || !tex_ok(t) || (n && !c))
+        return GS_E_BADARG;
+    if (gs__rpath == GSR_CARD)
+        return GS_E_UNSUPP;
+    if (!n)
+        return GS_OK;
+    if (t->bytes < s->texh || !addr || addr > 0xFFFFFFul ||
+        (addr & 0xFFFFu) + (uint32_t)(s->height - 1u) * s->pitch + s->width - 1u > 0xFFFFu)
+        return GS_E_BADARG;     /* not one whole column; the view not within one bank from addr */
+    job_of(&j, s, t, c, n, (uint32_t)addr);
+    e = gs__gsr_walk(&j);
+    if (posts)
+        *posts = j.done;
+    return e;
 }

@@ -12,8 +12,8 @@
 # they are called by full path. A compiler warning fails the build.
 BUILD      ?= build
 OODOS      ?= ../oodos
-OODOS_PIN  ?= e39b9b592a96bb59eeade421ac226af774e844d3
-OOCC_PIN   ?= f22f5e580a6069cff22bc712b16d3cbea1e29163
+OODOS_PIN  ?= b0758325e061daf1239f157f99fecd62f6c03ee7
+OOCC_PIN   ?= faeda5c2cf0a9a10feca80357fe3b7023c5c12ea
 OODOS_SRC   = $(abspath $(BUILD))/oodos-$(OODOS_PIN)
 # The rig's build folder carries the emulator's pin (ci/ooe-6502.pin) as well as oodos's: the rig keeps the kits'
 # paths in its cache, so a folder made for one emulator would boot its kits again after the pin moves.
@@ -25,8 +25,8 @@ ONLY       ?= ^gs_
 # each waits for OOGS's card alone (test/oo2/tests.cmake). A job on the fleet's runner has no Docker.
 RIG_ENV     = OODOS_CPMTOOLS=here
 
-MODULES     = gs gsd gss gst gsi gsl gsp gsn gsr gsr_ref
-ASM         = copy gsr_col
+MODULES     = gs gsd gss gst gsi gsl gsp gsn gsr gsr_ref gsj
+ASM         = copy gsr_col gsj_rmw
 HEADERS     = include/gs.h $(wildcard include/gs/*.h) src/gs_int.h src/gs_draw.h src/gsr_gen.h
 OBJ         = $(MODULES:%=$(BUILD)/obj/%.o) $(ASM:%=$(BUILD)/obj/%.o)
 
@@ -68,7 +68,7 @@ $(BUILD)/oogs.lib: $(OBJ)
 # Each public header compiles alone, so a program may include any of them first.
 $(BUILD)/headers.ok: $(HEADERS) $(BUILD)/oocc.txt
 	@mkdir -p $(BUILD)/hdr
-	@set -e; for h in gs.h gs/gsl.h gs/gsp.h gs/gsn.h gs/gsr.h; do printf '#include <%s>\nint main(void) { return 0; }\n' $$h > $(BUILD)/hdr/t.c; \
+	@set -e; for h in gs.h gs/gsl.h gs/gsp.h gs/gsn.h gs/gsr.h gs/gsj.h; do printf '#include <%s>\nint main(void) { return 0; }\n' $$h > $(BUILD)/hdr/t.c; \
 	    $(call cc,$(BUILD)/hdr/t.c,$(BUILD)/hdr/t.o); done
 	@touch $@
 

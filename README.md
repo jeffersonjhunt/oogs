@@ -29,17 +29,19 @@ OODOS has it (2.14), and surfaces loaded straight from files by DMA; G4, sound (
 and pitch, music (MOD, `.sid` tunes, note blocks) and streams fed as the card asks, loaded by DMA from memory or from a
 file; G5a, scaled columns (oogs issue 14): a whole frame's list of posts drawn in one call, in software, into a surface
 or a frame in memory, for any ray-cast, 2.5D or sprite-scaling game; G5b, runs (oogs issue 15): parts of posts, each
-placed at its own row, for sprites, overlays and anything see-through. Not yet: the card's and the OO-AP's paths (the
+placed at its own row, for sprites, overlays and anything see-through; jobs (oogs issue 23): a frame's work split
+across the dual-816 card's two CPUs by a few calls (`gsj_`, on OODOS 2.17's threads), the same calls run in turn on
+one CPU, and `gsr_cols_at` for drawing a view in parts. Not yet: the card's and the OO-AP's paths (the
 rest of G5), DOOM's columns and spans (G6), and assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
 the work is on the OOCS project board on Gitea.
 
 Building and using it
 ---------------------
 
-GS needs OOCC 1.11.0 or later (`cl65 -t oodos`, the LARGE model OODOS's programs use).
+GS needs OOCC 1.15.0 or later (`cl65 -t oodos`, the LARGE model OODOS's programs use; its C11 threads for jobs).
 
 ```
-make OODOS=<an oodos checkout>      # build/oogs.lib; oocc 1.11.0 built once and cached if OOCC isn't given
+make OODOS=<an oodos checkout>      # build/oogs.lib; oocc 1.15.0 built once and cached if OOCC isn't given
 cl65 -t oodos -O -I include -o GAME.816 game.c build/oogs.lib
 ```
 
