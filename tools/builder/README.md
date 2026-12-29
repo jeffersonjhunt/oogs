@@ -58,10 +58,10 @@ Docker and no login of its own for the command.
 - **The server's certificate** is trusted through the build host's CA bundle, which the runner gives every job's
   container read-only at the usual path; the image's own bundle is under it and does not know the server.
   Nothing turns verification off.
-- **No Docker, and none needed:** oodos's rig makes its own CP/M images in Docker, but no test of OOGS's boots a
-  card of the rig's, so each waits for OOGS's card alone (`gs_test` in `test/oo2/tests.cmake`). The rig's
-  configure still asks for a `docker`: the Makefile gives it a name that is never run where there is none
-  (`DOCKER`).
+- **No Docker, and none needed:** oodos's rig makes its own CP/M images by cpmtools, but no test of OOGS's boots a
+  card of the rig's, so each waits for OOGS's card alone (the rig's `oo2_progtest` with `CARDS gs_card`, in
+  `test/oo2/tests.cmake`), and the Makefile configures the rig with `OODOS_CPMTOOLS=here`, so it asks for no
+  `docker` and no cpmtools is needed.
 - **Nothing is kept between runs:** oocc is built twice (OOGS's pin and the rig's) and ooe-6502's test API once, in
   every run that needs them.
 

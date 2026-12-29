@@ -98,38 +98,18 @@ add_custom_target(gs_card DEPENDS "${GS_BUILD}/card.img")
 add_dependencies(gs_card oo2_card oo2_oofsbin oo2_progs)
 add_custom_target(gs_tests)
 
-# gs_test(NAME [SHARES n]): test_NAME.cpp, as the test gs_NAME (in n shares, gs_NAME_KofN, each given its share as
-# OODOS_SHARE). It is the rig's oo2_progtest but for what it waits for: OOGS's card alone (gs_card: the kernel,
-# OOFS.BIN, the shell), not the rig's own cards (oo2_cards), which no test here boots and whose CP/M images are made
-# by cpmtools in Docker: a job on the fleet's runner has no Docker. OODOS_PROGCARD is named for kernel_rig.h, which
-# says it; the file is not made here.
-function(gs_test name)
-    cmake_parse_arguments(PARSE_ARGV 1 P "" "SHARES" "")
-    add_executable(test_gs_${name} "${GS_TEST}/test_${name}.cpp")
-    add_dependencies(test_gs_${name} gs_card)
-    target_link_libraries(test_gs_${name} PRIVATE ooe::test_api)
-    target_include_directories(test_gs_${name} PRIVATE "${OODOS_ROOT}/oodos2/include" "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_compile_options(test_gs_${name} PRIVATE -Wall -Wextra)
-    target_compile_definitions(test_gs_${name} PRIVATE OODOS_OO2_KIT="${OO2_KIT}"
-                               OODOS_CARD="${CMAKE_CURRENT_BINARY_DIR}/card.img"
-                               OODOS_BOOT_LBL="${KERNEL_BUILD}/BOOT.lbl"
-                               OODOS_PROGCARD="${CMAKE_CURRENT_BINARY_DIR}/progcard.img"
-                               OOGS_CARD="${GS_BUILD}/card.img" OOGS_OO2_KIT_15="${OO2_KIT_15}")
-    if(P_SHARES)
-        foreach(k RANGE 1 ${P_SHARES})
-            add_test(NAME gs_${name}_${k}of${P_SHARES} COMMAND test_gs_${name})
-            set_tests_properties(gs_${name}_${k}of${P_SHARES} PROPERTIES ENVIRONMENT "OODOS_SHARE=${k}/${P_SHARES}")
-        endforeach()
-    else()
-        add_test(NAME gs_${name} COMMAND test_gs_${name})
-    endif()
-    add_dependencies(gs_tests test_gs_${name})
-endfunction()
-gs_test(core SHARES 3)
-gs_test(draw SHARES 3)
-gs_test(xfer)
-gs_test(sound SHARES 3)
+# The tests, by the rig's oo2_progtest: test_NAME.cpp as the test gs_NAME (in n shares, gs_NAME_KofN, each given its
+# share as OODOS_SHARE). CARDS gs_card: each waits for OOGS's card alone (the kernel, OOFS.BIN, the shell), not the
+# rig's own cards, which no test here boots and whose CP/M images need cpmtools.
+set(GS_DEFS CARDS gs_card OOGS_CARD="${GS_BUILD}/card.img" OOGS_OO2_KIT_15="${OO2_KIT_15}")
+oo2_progtest(gs_core SHARES 3 SOURCE "${GS_TEST}/test_core.cpp" ${GS_DEFS})
+oo2_progtest(gs_draw SHARES 3 SOURCE "${GS_TEST}/test_draw.cpp" ${GS_DEFS})
+oo2_progtest(gs_xfer SOURCE "${GS_TEST}/test_xfer.cpp" ${GS_DEFS})
+oo2_progtest(gs_sound SHARES 3 SOURCE "${GS_TEST}/test_sound.cpp" ${GS_DEFS})
 # G5a's: the host's twin of every scene is gsr_col_ref, from the library's own src/gsr_ref.c, built into the test.
-gs_test(render)
+oo2_progtest(gs_render SOURCE "${GS_TEST}/test_render.cpp" ${GS_DEFS})
 target_sources(test_gs_render PRIVATE "${OOGS_SRC}/src/gsr_ref.c")
 target_include_directories(test_gs_render PRIVATE "${OOGS_SRC}/include" "${OOGS_SRC}/src" "${GS_TEST}/progs")
+foreach(t core draw xfer sound render)
+    add_dependencies(gs_tests test_gs_${t})
+endforeach()
