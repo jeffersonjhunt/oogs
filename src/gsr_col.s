@@ -9,6 +9,9 @@
 ; column's offset in it, and A 8 bits. A scaler is called by pushing the return address and the scaler's entry (its
 ; address less one) and an RTL into it: its own RTL comes back.
 ;
+; The job's texture fields (the texture's address, texlim and banklim) are copied to the walk's own words on the stack
+; at the start, and each post reads those (oogs issue 19): five long loads a call, not five a post.
+;
 ; Returns 0, GS_E_BADARG (a post's texture column past the texture, or across a bank) or gs__gsr_make's error, with
 ; J_DONE the posts walked before it. D and DBR kept; r4-r7 (callee-saved) used and put back; A, X, Y and r0-r3 scratch;
 ; 16-bit registers back.
@@ -52,6 +55,13 @@ P_H      = 4
 P_TEX    = 6
 P_SIZE   = 10
 
+W_TEXLO  = 1                    ; the walk's own words on the stack, from S + 1: the job's, copied at the start
+W_TEXHI  = 3
+W_TLIMLO = 5
+W_TLIMHI = 7
+W_BLIM   = 9
+W_FRAME  = 10
+
         .segment "LIBCODE2"
 
 _gs__gsr_walk:
@@ -63,9 +73,28 @@ _gs__gsr_walk:
         pei     (r6)
         pei     (r7+2)
         pei     (r7)
-        phb                     ; the program's data bank, at 1,s until the end
+        phb                     ; the program's data bank, at W_FRAME+1,s until the end
         sta     z:r6
         stx     z:r6+2
+        tsc                     ; the walk's words
+        sec
+        sbc     #W_FRAME
+        tcs
+        ldy     #J_TEX
+        lda     [r6],y
+        sta     W_TEXLO,s
+        ldy     #J_TEX+2
+        lda     [r6],y
+        sta     W_TEXHI,s
+        ldy     #J_TEXLIM
+        lda     [r6],y
+        sta     W_TLIMLO,s
+        ldy     #J_TEXLIM+2
+        lda     [r6],y
+        sta     W_TLIMHI,s
+        ldy     #J_BANKLIM
+        lda     [r6],y
+        sta     W_BLIM,s
         ldy     #J_LIST
         lda     [r6],y
         sta     z:r4
@@ -100,30 +129,25 @@ badtex: lda     #E_BADARG
 
 post:   ldy     #P_TEX+2        ; the texture column: tex + texh within the texture (tex at most texlim)
         lda     [r4],y
-        ldy     #J_TEXLIM+2
-        cmp     [r6],y
+        cmp     W_TLIMHI,s
         bcc     :+              ; (high word below: below)
         bne     badtex
         ldy     #P_TEX
         lda     [r4],y
-        ldy     #J_TEXLIM
-        cmp     [r6],y
+        cmp     W_TLIMLO,s
         beq     :+
         bcs     badtex
 :       ldy     #P_TEX          ; its address, 24 bits: r0 and its bank at r0+2
         lda     [r4],y
-        ldy     #J_TEX
         clc
-        adc     [r6],y
+        adc     W_TEXLO,s
         sta     z:r0
         ldy     #P_TEX+2
         lda     [r4],y
-        ldy     #J_TEX+2
-        adc     [r6],y
+        adc     W_TEXHI,s
         sta     z:r0+2
         lda     z:r0            ; the column in one bank: its start at most $10000 - texh in it
-        ldy     #J_BANKLIM
-        cmp     [r6],y
+        cmp     W_BLIM,s
         beq     :+
         bcs     badtex
 :
@@ -218,7 +242,7 @@ miss:   dey                     ; 2h again
         phb                     ; the view's bank, for after
         sep     #$20
         .a8
-        lda     10,s            ; the program's data bank, which C needs
+        lda     W_FRAME+10,s    ; the program's data bank, which C needs
         pha
         plb
         rep     #$20
@@ -266,6 +290,10 @@ exit:   pha
         ldy     #J_DONE
         sta     [r6],y
         ply                     ; the error
+        tsc                     ; the walk's words given back
+        clc
+        adc     #W_FRAME
+        tcs
         plb
         pla
         sta     z:r7
