@@ -31,9 +31,17 @@
  *
  * **What a part may call.** A part runs on any thread. Of GS's calls only these are safe in a part ("job-safe"):
  * gsr_cols_at, gsr_col_ref, gsr_run_ref, gst_copy, and gss_addr of a surface the main thread holds locked; everything
- * else is the main thread's (docs/reference.md marks every call). A part should make no OODOS calls: two threads'
- * calls take turns in the kernel. Parts draw into memory or into a surface the main thread locked before gsj_go; the
- * main thread uploads, flips and waits.
+ * else is the main thread's (docs/reference.md marks every call). A part's own code should keep to its own work and
+ * make as few OODOS calls as it can: two threads' calls take turns in the kernel. The job-safe calls may make some
+ * themselves, correctly: gsr_cols_at's first draw of a new height takes memory (MEM_ALLOC) and may wait for the
+ * makers' lock (TH_WAIT). Parts draw into memory or into a surface the main thread locked before gsj_go; the main
+ * thread uploads, flips and waits.
+ *
+ * **A part's stack.** A part on a worker runs on the worker's stack, 2 KB of bank 0 (thrd_create's). The worker's
+ * own loop takes about 70 bytes of it before a part starts, and GS's deepest path in a part (gsr_cols_at making a
+ * new height: the makers' lock, MEM_ALLOC, the scaler's code) about 250 more (oogs issue 31, measured on OODOS 2.17:
+ * docs/jobs.md). A part's own code, its locals and the calls it makes beside GS's, may use up to 1 KB; the rest is
+ * left for interrupts and for room.
  *
  * The errors are gs.h's: GS_E_BADARG (2), GS_E_NOMEM (3), GS_E_FULL (5), GS_E_STATE ($82).
  *
@@ -58,9 +66,11 @@ struct gsj_batch {
 };
 
 /* Start the workers: `workers` threads (1 to GSJ_WORKERS), or with 0 one for each CPU beyond the first (OODOS's
- * OS_STATUS: on one CPU, or an OODOS without threads, none). The main thread is not counted: it runs parts too, in
- * gsj_wait. Errors: GS_E_BADARG (over GSJ_WORKERS), GS_E_STATE (open already), GS_E_NOMEM (a thread couldn't be
- * started: none is left running). With 0 on one CPU it is GS_OK, and no worker is started. */
+ * OS_STATUS). The main thread is not counted: it runs parts too, in gsj_wait. GS_OK with no worker started, every
+ * call then run in turn: with 0 on one CPU; and when OODOS refuses the first thread (an OODOS before 2.17, which has
+ * no threads, or a program with its 8 threads already). Errors: GS_E_BADARG (over GSJ_WORKERS), GS_E_STATE (open
+ * already), GS_E_NOMEM (bank 0's pool short for a thread), GS_E_FULL (a later worker refused: the program's threads
+ * at their limit with some workers started). After an error none is left running. */
 unsigned gsj_open(unsigned workers);
 
 /* Every worker gsj_open started told to quit and joined by its ID; the program's other threads are not touched. A
@@ -70,7 +80,8 @@ void gsj_close(void);
 /* The CPUs jobs run on: 1, or 2 with a worker started. */
 unsigned gsj_cpus(void);
 
-/* An empty batch. b->len must be sizeof (struct gsj_batch); a batch is begun again for each use. */
+/* An empty batch. b->len must be sizeof (struct gsj_batch); a batch is begun again for each use. A batch still out
+ * (gone and not waited for: polled by gsj_done, say) is waited for first, as gsj_go waits for one. */
 void gsj_begin(struct gsj_batch *b);
 
 /* A job: fn(arg, part) for each part 0 to parts - 1. Errors: GS_E_BADARG (b not begun, fn 0, parts 0, or the batch's
@@ -86,7 +97,9 @@ void gsj_go(struct gsj_batch *b);
  * gone yet runs whole on the caller, in order. One waited for already returns at once. */
 void gsj_wait(struct gsj_batch *b);
 
-/* 1 once every part has finished, else 0; doesn't wait. With no worker, 0 until gsj_wait has run them. */
+/* 1 once every part has finished, else 0; doesn't wait. With no worker, 0 until gsj_wait has run them. A batch done
+ * is still out until gsj_wait (or gsj_begin, or the next gsj_go) has waited for it: a worker may still be reading it,
+ * so it is waited for before it is begun again or let go. */
 unsigned gsj_done(const struct gsj_batch *b);
 
 #endif

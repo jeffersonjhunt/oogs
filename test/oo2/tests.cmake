@@ -116,6 +116,34 @@ add_custom_command(
     COMMENT "OOGS's tests' card: the shell, GST.816 to GSJH.816, G3's files and GSN's"
     VERBATIM)
 add_custom_target(gs_card DEPENDS "${GS_BUILD}/card.img")
+
+# (oogs issue 31) OODOS 2.16's released card, the last without threads, from the assets site at its pin
+# (oodos-2.16-card.pin: its key, the .img.gz's sha256, the image's and its kit, as oocc's card pins are), with GSJ.816
+# added to its /System/Commands by mkold.py: gsj_ on an OODOS that has no thread calls. Fetched once into the build
+# folder, checked against the pin's sum.
+file(READ "${GS_TEST}/oodos-2.16-card.pin" GS_OLD_PIN)
+string(REGEX MATCH "^([^ ]+) ([0-9a-f]+) ([0-9a-f]+) (oo2/[0-9.]+)" GS_OLD_OK "${GS_OLD_PIN}")
+if(NOT GS_OLD_OK)
+    message(FATAL_ERROR "oodos-2.16-card.pin: not a card's pin")
+endif()
+set(GS_OLD_GZ "${GS_BUILD}/oodos-2.16.img.gz")
+string(REPLACE "oo2/" "" GS_OLD_KIT "${CMAKE_MATCH_4}")
+set(GS_OLD_KIT "${OO2_KITS}/${GS_OLD_KIT}")
+file(DOWNLOAD "https://assets.oneoffendeavors.com/${CMAKE_MATCH_1}" "${GS_OLD_GZ}"
+     EXPECTED_HASH SHA256=${CMAKE_MATCH_2} STATUS GS_OLD_GOT)
+list(GET GS_OLD_GOT 0 GS_OLD_CODE)
+if(NOT GS_OLD_CODE EQUAL 0)
+    message(FATAL_ERROR "OODOS 2.16's card from the assets site: ${GS_OLD_GOT}")
+endif()
+add_custom_command(
+    OUTPUT "${GS_BUILD}/oldcard.img"
+    COMMAND "${Python3_EXECUTABLE}" -I "${GS_TEST}/mkold.py" "${GS_TEST}/oodos-2.16-card.pin" "${GS_OLD_GZ}"
+            $<TARGET_FILE:oofs.tool> "${OODOS_ROOT}/tools/mkcard.py" "${GS_BUILD}/oldcard.img"
+            "GSJ.816=${GS_BUILD}/GSJ.816"
+    DEPENDS "${GS_TEST}/mkold.py" "${GS_TEST}/oodos-2.16-card.pin" "${GS_OLD_GZ}" oofs.tool "${GS_BUILD}/GSJ.816"
+    COMMENT "OODOS 2.16's released card with GSJ.816 (oogs issue 31)"
+    VERBATIM)
+add_custom_target(gs_oldcard DEPENDS "${GS_BUILD}/oldcard.img")
 add_dependencies(gs_card oo2_card oo2_oofsbin oo2_progs)
 add_custom_target(gs_tests)
 
@@ -133,7 +161,9 @@ oo2_progtest(gs_render SOURCE "${GS_TEST}/test_render.cpp" ${GS_DEFS})
 target_sources(test_gs_render PRIVATE "${OOGS_SRC}/src/gsr_ref.c")
 target_include_directories(test_gs_render PRIVATE "${OOGS_SRC}/include" "${OOGS_SRC}/src" "${GS_TEST}/progs")
 # G1's jobs (oogs issue 23): on kit oo2/0.16, the dual-816 card, CPU 1 on and off.
-oo2_progtest(gs_jobs SOURCE "${GS_TEST}/test_jobs.cpp" ${GS_DEFS})
+oo2_progtest(gs_jobs SOURCE "${GS_TEST}/test_jobs.cpp" ${GS_DEFS} OOGS_OLDCARD="${GS_BUILD}/oldcard.img"
+             OOGS_OLD_KIT="${GS_OLD_KIT}")
+add_dependencies(test_gs_jobs gs_oldcard)
 foreach(t core draw xfer sound render jobs)
     add_dependencies(gs_tests test_gs_${t})
 endforeach()

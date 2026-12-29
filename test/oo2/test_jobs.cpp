@@ -29,6 +29,7 @@ namespace
 {
     const std::string GS_CARD = OOGS_CARD;
     const std::string KIT_16 = OOGS_OO2_KIT_16;
+    const std::string OLD_CARD = OOGS_OLDCARD, OLD_KIT = OOGS_OLD_KIT;
     // kernel.inc's at OODOS_PIN (oodos's test_oo2_threads's): a record's fields, its states and flags, TH_WAIT's tag.
     constexpr unsigned PR_ID = 2, PR_STATE = 3, PR_FLAGS = 5, PR_WAITQ = 58, K_PROCS = 64;
     constexpr uint8_t PS_RUNNING = 1, PS_READY = 3, PS_SLEEP = 4, PF_THREAD = 0x08, WQ_ADDR = 25;
@@ -248,6 +249,9 @@ TEST(gsj_close_leaves_the_games_own_threads)
         std::printf("  gsj_close never returned; GSJ said:\n%s\n", m.out.c_str());
     REQUIRE(back);
     CHECK(m.value("cpus") == 2);
+    // The whole "close game" line, to its end, before its value is read (oogs issue 31: run 147 read it half come)
+    REQUIRE(m.until("gsj: close game ", 120000));
+    REQUIRE(m.until("\r\n", 120000));
     CHECK(m.value("close game") == 1);
     const uint32_t main = program(m, "GSJ");
     REQUIRE(main != 0);
@@ -257,6 +261,54 @@ TEST(gsj_close_leaves_the_games_own_threads)
     m.closed();
     CHECK(m.value("close code") == 42);
     CHECK(m.out.find("gsj: close no join") == std::string::npos);
+}
+
+// (oogs issue 31, R30-1) Guards a batch begun again while still out, after a game polled it with gsj_done: without
+// gsj_begin's wait, the next gsj_go runs its parts on the caller and then again on the workers, and `left` wraps, so
+// gsj_wait sleeps for ever. A part run twice sets GSJ's byte `twice`, which ends the wait at once.
+TEST(gsj_begin_on_a_batch_still_out_waits_for_it)
+{
+    Jobs m;
+    command(m, "GSJ again");
+    const auto a = m.where();
+    const uint32_t twice = a.at("twice");
+    const bool end = run_until(m, [&] {
+        return m.at8(twice) || m.out.find("gsj: closed\r\n") != std::string::npos ||
+               m.out.find(": ended by") != std::string::npos;
+    }, 600000);
+    if (!end || m.at8(twice))
+        std::printf("  twice %u; GSJ said:\n%s\n", m.at8(twice), m.out.c_str());
+    REQUIRE(m.at8(twice) == 0);
+    m.closed();
+    CHECK(m.value("cpus") == 2);
+    CHECK(m.value("again ones") == long(2 * PARTS));
+    CHECK(m.value("again others") == 0);
+}
+
+// (oogs issue 31, R30-2) Guards a game on an OODOS before 2.17 stopping on gsj_open's error instead of running every
+// part on one CPU: OODOS 2.16's released card (the assets site's, at test/oo2/oodos-2.16-card.pin, with GSJ.816
+// added), two CPUs, no thread calls. On COM1: the 2.16 kernel's labels aren't the rig's, so not its main screen.
+TEST(gsj_open_on_an_oodos_without_threads_starts_none)
+{
+    Boot m(card_media(OLD_CARD), OLD_KIT, true);
+    REQUIRE(prompt(m));
+    command(m, "GSJ old");
+    const bool got = run_until(m, [&] {
+        return m.out.find("gsj: closed\r\n") != std::string::npos || m.out.find(": ended by") != std::string::npos;
+    }, 120000);
+    if (!got || m.out.find("gsj: closed\r\n") == std::string::npos)
+        std::printf("  no \"gsj: closed\" in:\n%s\n", m.out.c_str());
+    const bool two = m.out.find("gsj: old os cpus 2\r\n") != std::string::npos;
+    if (!two)
+        std::printf("  OODOS 2.16 didn't say two CPUs:\n%s\n", m.out.c_str());
+    REQUIRE(two);                           // (else gsj_open(0) asks for no worker, and this tests nothing)
+    const bool ok = m.out.find("gsj: old open 0\r\n") != std::string::npos;
+    if (!ok)
+        std::printf("  gsj_open(0) wasn't GS_OK:\n%s\n", m.out.c_str());
+    CHECK(ok);                              // GS_OK, no worker
+    CHECK(m.out.find("gsj: cpus 1\r\n") != std::string::npos);
+    CHECK(m.out.find("gsj: old ones 8\r\n") != std::string::npos);
+    REQUIRE(got);
 }
 
 // The sample's speedup on two CPUs (OODOS_MEASURE=1): the view's 30 frames drawn by the main thread alone and by the
@@ -272,6 +324,51 @@ MEASURE(jobs_speedup_measured)
     if (one > 0 && jobs > 0)
         std::printf(", %.2f times", double(one) / double(jobs));
     std::printf(" (at %u Hz)\n", static_cast<unsigned>(m.rig.cpu_hz()));
+}
+
+// (oogs issue 31, R30-4) A worker's stack (OODOS_MEASURE=1): how deep GS's deepest path in a part goes, gsr_cols_at
+// making every height of the view's first frame (the makers' lock, MEM_ALLOC, the scaler's emit). The worker's
+// record's stack (PR_STACK, PR_STKSZ) filled with a pattern below the held part's local, its guard word left; the part
+// released; the lowest byte changed found. Printed, checked by nothing.
+MEASURE(worker_stack_measured)
+{
+    constexpr unsigned PR_STACK = 6, PR_STKSZ = 8;
+    constexpr uint8_t FILL = 0xA5;
+    Jobs m;
+    command(m, "GSJ stack");
+    const auto a = m.where();
+    REQUIRE(m.value("cpus") == 2);
+    REQUIRE(m.byte_is(a.at("stage"), 1, "the worker's part's stage"));
+    const uint32_t main = program(m, "GSJ");
+    REQUIRE(main != 0);
+    uint32_t rec = 0;
+    const uint8_t id = m.at8(main + PR_ID);
+    for (unsigned i = 1; i <= K_PROCS && !rec; ++i)
+    {
+        const uint32_t r = record(m, i);
+        if (r != main && m.at8(r + PR_ID) == id && (m.at8(r + PR_FLAGS) & PF_THREAD))
+            rec = r;
+    }
+    REQUIRE(rec != 0);
+    const uint32_t lo = m.word(rec + PR_STACK), size = m.word(rec + PR_STKSZ), top = lo + size;
+    const uint32_t sp = m.at8(a.at("sp")) | m.at8(a.at("sp") + 1) << 8 | m.at8(a.at("sp") + 2) << 16;
+    std::printf("  the worker's stack: %06X to %06X (%u bytes); the held part's local at %06X\n", unsigned(lo),
+                unsigned(top), unsigned(size), unsigned(sp));
+    REQUIRE(sp > lo + 64);
+    REQUIRE(sp < top);
+    for (uint32_t p = lo + 2; p < sp - 32; ++p)     // (lo, lo + 1: the kernel's guard word)
+        m.rig.poke_physical(p, FILL);
+    m.rig.poke_physical(a.at("go"), 1);
+    REQUIRE(m.byte_is(a.at("stage"), 2, "the main thread's stage"));
+    uint32_t deepest = lo + 2;
+    while (deepest < sp - 32 && m.at8(deepest) == FILL)
+        ++deepest;
+    std::printf("  used: %u bytes at the part's start (the worker's loop and take), %u at the deepest (gsr_cols_at "
+                "making heights), %u of %u left\n", unsigned(top - sp), unsigned(top - deepest),
+                unsigned(deepest - lo), unsigned(size));
+    m.rig.poke_physical(a.at("go2"), 1);
+    m.closed();
+    CHECK(m.value("errors") == 0);
 }
 
 int main()

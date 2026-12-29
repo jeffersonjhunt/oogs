@@ -177,6 +177,9 @@ unsigned gsj_open(unsigned n)
     for (i = 0; i < n; ++i) {
         r = thrd_create(&ids[i], worker, (void *)(unsigned long)gen);
         if (r != thrd_success) {
+            if (!i && r == thrd_error)
+                return GS_OK;   /* an OODOS without threads (before 2.17; TH_START E_NOFUNC), or the program's
+                                 * threads at their limit already: no worker, every call in turn (oogs issue 31) */
             workers = (uint8_t)i;
             quit_all();
             return r == thrd_nomem ? GS_E_NOMEM : GS_E_FULL;
@@ -206,6 +209,8 @@ void gsj_begin(struct gsj_batch *g)
 
     if (!b || b->len < sizeof (struct gsj_batch))
         return;
+    if (b == out)               /* still out (polled by gsj_done, say): waited for first, as gsj_go does (R30-1) */
+        gsj_wait(g);
     b->state = ST_BEGUN;
     b->nparts = b->njobs = 0;
     b->left = b->waits = 0;

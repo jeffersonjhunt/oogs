@@ -26,6 +26,18 @@
  *               part 0 is held, then lets part 0 go. "gsj: lock heights N" (gsr_info's), "gsj: lock before L A" and
  *               "gsj: lock after L A" (the surface's locks and address), "gsj: lock sum S"; then the same posts drawn
  *               again by the main thread alone, "gsj: lock sum1 S", and "gsj: lock heights1 N".
+ *   GSJ again   (oogs issue 31) a static batch of 8 parts, each adding 1 to its own byte, gone and polled by gsj_done
+ *               until done, then begun again at once (no gsj_wait) for 8 parts on 8 other bytes, gone and waited
+ *               for: "gsj: again ones N" and "gsj: again others M" (the 16 bytes 1, and those not). A part that finds
+ *               its byte run already sets the byte `twice`, which the test reads (GSJ: at twice=...).
+ *   GSJ old     (oogs issue 31) on OODOS 2.16's card, which has no thread calls: "gsj: old status E" and "gsj: old
+ *               os cpus N" (OS_STATUS's result and its CPUs), "gsj: old open E" (gsj_open(0)'s result), "gsj: cpus N", then a batch of 8 parts each adding 1 to its byte, begun, gone and waited
+ *               for: "gsj: old ones N".
+ *   GSJ stack   (oogs issue 31) the measurement of a worker's stack: the view's first frame, every height new, in 8
+ *               parts; the first part a worker takes says where a local of its is (sp) and holds (stage 1) until
+ *               the test, having filled the worker's stack below it, writes go; it then draws its part (gsr_cols_at,
+ *               making each height: the deepest path) and sets wdone, and only then does the main thread wait for the
+ *               rest. Stage 2 then holds until the test, having read the stack, writes go2.
  *   GSJ speed   the measurement: the view's 30 frames drawn by the main thread alone and by the jobs, each drawn
  *               once first (every height made), "gsj: time one ms M" and "gsj: time jobs ms M" (gsi_ms), checked by
  *               nothing.
@@ -380,6 +392,86 @@ static void parts(void)
     say("closed");
 }
 
+static struct gsj_batch again_b;       /* static, as a game's might be: begun again for each use */
+static volatile uint8_t twice;
+
+static void once(void *arg, unsigned part)
+{
+    if (((uint8_t *)arg)[part])
+        twice = 1;
+    ++((uint8_t *)arg)[part];
+}
+
+static unsigned long ones_in(unsigned n, unsigned long *others)
+{
+    unsigned i;
+    unsigned long ones = 0;
+
+    for (i = 0; i < n; ++i)
+        if (bytes[i] == 1)
+            ++ones;
+        else
+            ++*others;
+    return ones;
+}
+
+static void again(void)
+{
+    static const char *const names[2] = { "twice", "batch" };
+    const volatile void *where[2];
+    unsigned long others = 0;
+    unsigned i;
+
+    where[0] = &twice;
+    where[1] = &again_b;
+    at(2, names, where);
+    check("jobs", gsj_open(0));
+    sayn("cpus", gsj_cpus());
+    for (i = 0; i < 2u * NPARTS; ++i)
+        bytes[i] = 0;
+    again_b.len = sizeof again_b;
+    gsj_begin(&again_b);
+    check("add", gsj_add(&again_b, once, bytes, NPARTS));
+    gsj_go(&again_b);
+    while (!gsj_done(&again_b))         /* polled, as a game might, and never waited for */
+        ;
+    gsj_begin(&again_b);
+    check("add", gsj_add(&again_b, once, bytes + NPARTS, NPARTS));
+    gsj_go(&again_b);
+    gsj_wait(&again_b);
+    sayn("again ones", ones_in(2u * NPARTS, &others));
+    sayn("again others", others);
+    gsj_close();
+    say("closed");
+}
+
+static void old(void)
+{
+    struct gsj_batch b;
+    uint8_t st[30];
+    unsigned long others = 0;
+    unsigned i;
+
+    for (i = 0; i < sizeof st; ++i)     /* OODOS's CPUs (OS_STATUS, its block's cpus at 28: OODOS 2.14) */
+        st[i] = 0;
+    st[0] = (uint8_t)sizeof st;
+    i = oodos_callp(0x0004u, st);
+    sayn("old status", i);
+    sayn("old os cpus", st[0] >= 30u ? (unsigned long)(st[28] | st[29] << 8) : 0ul);
+    sayn("old open", gsj_open(0));
+    sayn("cpus", gsj_cpus());
+    for (i = 0; i < NPARTS; ++i)
+        bytes[i] = 0;
+    b.len = sizeof b;
+    gsj_begin(&b);
+    check("add", gsj_add(&b, bump, bytes, NPARTS));
+    gsj_go(&b);
+    gsj_wait(&b);
+    sayn("old ones", ones_in(NPARTS, &others));
+    gsj_close();
+    say("closed");
+}
+
 static volatile uint8_t stage, go, done, wtook;
 static thrd_t mainid;
 
@@ -427,6 +519,70 @@ static void wait_case(void)
         n += pdone[i];
     sayn("wait parts", n);
     gsj_close();
+    say("closed");
+}
+
+static volatile uint8_t wdone, go2;
+static volatile uint32_t sp;
+
+static void deep(void *arg, unsigned part)
+{
+    volatile uint8_t here = 0;
+
+    if (!wtook && thrd_current() != mainid) {   /* (one worker: no other writes wtook) */
+        wtook = 1;
+        sp = (uint32_t)(unsigned long)&here;
+        stage = 1;
+        while (!go)
+            ;
+        strip(arg, part);
+        wdone = 1;
+        return;
+    }
+    strip(arg, part);
+}
+
+static void stack_case(void)
+{
+    struct gsj_batch b;
+    static const char *const names[4] = { "stage", "go", "sp", "go2" };
+    const volatile void *where[4];
+    gss_surface *back;
+    void *a;
+
+    mainid = thrd_current();
+    start();
+    open_view();
+    check("jobs", gsj_open(0));
+    sayn("cpus", gsj_cpus());
+    if (gsj_cpus() < 2u) {
+        say("closed");
+        return;
+    }
+    back = gsd_back();
+    check("lock", gss_lock(back, &a));
+    vw.addr = (unsigned long)a;
+    frame_posts(0);
+    clear_view();
+    where[0] = &stage;
+    where[1] = &go;
+    where[2] = &sp;
+    where[3] = &go2;
+    at(4, names, where);
+    b.len = sizeof b;
+    gsj_begin(&b);
+    check("add", gsj_add(&b, deep, &vw, NPARTS));
+    gsj_go(&b);
+    while (!wdone)                      /* the worker's part first, alone: every height it meets new */
+        ;
+    gsj_wait(&b);
+    sayn("errors", perr);
+    stage = 2;
+    while (!go2)
+        ;
+    check("unlock", gss_unlock(back));
+    gsj_close();
+    check("shutdown", gs_shutdown());
     say("closed");
 }
 
@@ -549,6 +705,12 @@ int main(int argc, char **argv)
         wait_case();
     else if (same(w, "close"))
         close_case();
+    else if (same(w, "again"))
+        again();
+    else if (same(w, "old"))
+        old();
+    else if (same(w, "stack"))
+        stack_case();
 #ifdef GSJ_HOLD
     else if (same(w, "lock"))
         lock_case();

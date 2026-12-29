@@ -33,12 +33,15 @@ unsigned gsj_done(const struct gsj_batch *b);  /* 1 once every part has finished
   batch: batches run one after another, one out at a time.
 - **A batch may be a local, a static or on the heap.** Set `len` to `sizeof` it, and begin it again for each use.
   `gsj_wait` returns only once every part has finished and no worker reads the batch, so a local may go after it.
+  A batch polled with `gsj_done` is still out until it is waited for: `gsj_begin` on it waits for it first, as
+  `gsj_go` waits for the batch before, but a local needs its `gsj_wait` before it goes.
 - **On one CPU the same calls run in turn:** `gsj_open` starts no thread, `gsj_go` does nothing, and `gsj_wait` runs
   every part in order on its caller. `gsj_done` is 0 until `gsj_wait` has run the batch.
 - **`gsj_` needs no `gs_init` and none of GS's state.** It uses only oocc's `<threads.h>` (C11's threads, oocc 1.15.0
   and later) and OODOS's `TH_WAIT` and `TH_WAKE`, so a program that calls OODOS itself links it alone: include
   `<gs/gsj.h>`.
-- **Workers need OODOS 2.17** (threads). On an older OODOS, `gsj_open(0)` starts none and every call runs in turn.
+- **Workers need OODOS 2.17** (threads). On an older OODOS, one CPU or two, `gsj_open` returns `GS_OK` with no
+  worker (OODOS refuses the first thread) and every call runs in turn.
 
 ## How a game uses them
 
@@ -84,8 +87,16 @@ A part runs on any thread. Of GS's calls these are **job-safe**:
 
 **Everything else is the main thread's,** `gsr_cols` and `gsr_runs` among them: they lock surfaces into the aperture
 (`gss_lock` keeps plain counts and stamps), keep shared tables, or make OODOS calls whose results GS reads back.
-[reference.md](reference.md#which-calls-a-job-may-make) marks every call. A part should make no OODOS calls at all:
-two threads' calls take turns in the kernel.
+[reference.md](reference.md#which-calls-a-job-may-make) marks every call. **A part's own code** should keep to its
+own work and make as few OODOS calls as it can: two threads' calls take turns in the kernel. The job-safe calls may
+make some themselves, correctly: `gsr_cols_at`'s first draw of a new height takes memory (`MEM_ALLOC`) and may wait
+for the makers' lock (`TH_WAIT`); a game that makes every height at load time never meets either in a part.
+
+**A part's stack** is its worker's: 2 KB of bank 0's pool (`thrd_create`'s). Measured on OODOS 2.17 (oogs issue 31,
+`test_jobs`'s `worker_stack_measured`, `OODOS_MEASURE=1`): the worker's loop has used 70 bytes when a part starts,
+and the deepest a part goes in GS, `gsr_cols_at` making every height of the sample's first frame, is 320 bytes from
+the stack's top, which leaves 1,728. **A part's own code may use up to 1 KB** (its locals, and the calls it makes
+beside GS's), the rest left for interrupts and for room. On the main thread a part runs on the program's own stack.
 
 **The rule for a frame:** parts draw into memory or into a surface the main thread locked before `gsj_go`; the main
 thread uploads, flips and waits. `gsd_flip` and `gsd_vsync` sleep on the main thread while a worker keeps running;
@@ -127,7 +138,7 @@ buffer). [rendering.md](rendering.md#from-a-job-gsr_cols_at) has the rest.
 - **`gsj_close`** sets the generation to its "quit" value, wakes the workers and joins each by its ID.
 - **The costs** (the design's figures, emulated cycles, not measured here): a batch's sync is about 20 cycles when
   neither side sleeps, and at worst about 5,000 (0.5 ms) when both do, a wake of a thread asleep on the other CPU being
-  about 1,700. A worker's stack is 2 KB of bank 0's pool (`thrd_create`'s).
+  about 1,700. A worker's stack is 2 KB of bank 0's pool (`thrd_create`'s): [what a part may use](#what-a-part-may-call).
 - **The speedup** is the design's: about 1.8 times for a view's columns at E7's emulated 1.85 for two CPUs, less
   for a whole frame by the share that doesn't split. The sample below measures this library's.
 
