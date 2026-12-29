@@ -249,6 +249,9 @@ TEST(gsj_close_leaves_the_games_own_threads)
         std::printf("  gsj_close never returned; GSJ said:\n%s\n", m.out.c_str());
     REQUIRE(back);
     CHECK(m.value("cpus") == 2);
+    // The whole "close game" line, to its end, before its value is read (oogs issue 31: run 147 read it half come)
+    REQUIRE(m.until("gsj: close game ", 120000));
+    REQUIRE(m.until("\r\n", 120000));
     CHECK(m.value("close game") == 1);
     const uint32_t main = program(m, "GSJ");
     REQUIRE(main != 0);
