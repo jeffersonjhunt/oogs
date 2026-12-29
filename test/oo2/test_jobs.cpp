@@ -87,10 +87,15 @@ namespace
                 std::printf("  %s never %u (it is %u); GSJ said:\n%s\n", what, v, at8(a), out.c_str());
             return ok;
         }
-        /// GSJ's end: "closed" and the prompt.
+        /// GSJ's end: "closed" and the prompt; a fault (the shell's "ended by") fails it at once.
         void closed(unsigned limit_ms = 600000)
         {
-            REQUIRE(until("gsj: closed\r\n", limit_ms));
+            const bool got = run_until(*this, [&] {
+                return out.find("gsj: closed\r\n") != std::string::npos || out.find(": ended by") != std::string::npos;
+            }, limit_ms);
+            if (!got || out.find("gsj: closed\r\n") == std::string::npos)
+                std::printf("  no \"gsj: closed\" in:\n%s\n", out.c_str());
+            REQUIRE(got && out.find("gsj: closed\r\n") != std::string::npos);
             REQUIRE(prompt(*this));
             CHECK(out.find("GSJ: exit code") == std::string::npos);
         }
@@ -216,7 +221,10 @@ TEST(parts_on_one_locked_surface)
     m.rig.poke_physical(hold + 3, 1);
     m.closed();
     CHECK(m.value("errors") == 0);
-    CHECK(m.value("lock heights") == 5);    // the four made before and the new one, once
+    const long heights = m.value("lock heights");
+    if (heights != 5)
+        std::printf("  %ld heights made, not 5:\n%s\n", heights, m.out.c_str());
+    CHECK(heights == 5);                    // the four made before and the new one, once
     CHECK(m.value("lock heights1") == 5);
     const auto before = m.pair("lock before"), after = m.pair("lock after");
     CHECK(before.first == 1);
