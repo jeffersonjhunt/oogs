@@ -303,7 +303,8 @@ unsigned gs__gsr_make(gsr_set *s, unsigned h)
     unsigned need, len, e;
     struct gs__gsr_gen g;
     uint32_t at;
-    uint8_t *entry = (uint8_t *)s->tbl + (h / 2u - 1u) * 4u;
+    /* volatile (R30-3): the bank is stored last, in this order, whatever the compiler does */
+    volatile uint8_t *entry = (volatile uint8_t *)s->tbl + (h / 2u - 1u) * 4u;
     uint16_t lo;
 
     mtx_lock(&gs__mklk);
@@ -337,7 +338,7 @@ unsigned gs__gsr_rmake(gsr_set *s, unsigned h)
 {
     unsigned need = gs__gsr_rbound(s->height, s->rule, s->row0, s->texh, h), len, e;
     uint32_t at;
-    uint8_t *entry;
+    volatile uint8_t *entry;    /* (volatile: the bank stored last, as gs__gsr_make's) */
 
     mtx_lock(&gs__mklk);        /* room() shares the set's blocks with the scalers a part may be making */
     at = room(s, need, &e);
@@ -349,7 +350,7 @@ unsigned gs__gsr_rmake(gsr_set *s, unsigned h)
     s->used += (uint16_t)len;
     s->table_bytes += len;
     ++s->tables;
-    entry = (uint8_t *)s->rtbl + (h / 2u - 1u) * 4u;
+    entry = (volatile uint8_t *)s->rtbl + (h / 2u - 1u) * 4u;
     entry[0] = (uint8_t)at;
     entry[1] = (uint8_t)(at >> 8);
     entry[3] = 0;

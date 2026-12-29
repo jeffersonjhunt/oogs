@@ -74,7 +74,13 @@ tests 16 to 20. Where a thread must be held, it spins in its own code on a byte 
 emulator's memory, and the test waits on what the program says, its bytes, or a kernel record's state (asleep on
 `WQ_ADDR`). Test 19 holds a part between the walk's two reads of a scaler entry: `GSJH.816` is the same program
 linked with `src/gsr_col.s` built with `GSR_HOLD` ([oo2/tests.cmake](oo2/tests.cmake)), which is never in
-`oogs.lib`. The sample's speedup on two CPUs is a measurement, printed and checked by nothing:
+`oogs.lib`. (oogs issue 31) Two more: a static batch polled with `gsj_done` and begun again at once, its parts each
+run once; and `gsj_open(0)` on OODOS 2.16, two CPUs and no thread calls, `GS_OK` with no worker. That one boots
+OODOS 2.16's released card, fetched from the assets site at configure time by its pin,
+[oo2/oodos-2.16-card.pin](oo2/oodos-2.16-card.pin) (its key, the `.img.gz`'s sha256, the image's and its kit, as
+oocc's card pins are), with `GSJ.816` added to its `/System/Commands` by [oo2/mkold.py](oo2/mkold.py); it runs on
+COM1, since the rig's labels are 2.17's. The sample's speedup on two CPUs, and how deep a part goes in a worker's
+2 KB stack, are measurements, printed and checked by nothing:
 
 ```
 OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-ooe-<ci/ooe-6502.pin's first 12>-build/test_gs_jobs

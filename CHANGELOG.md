@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **G1's review follow-ups** (oogs#31):
+  - **`gsj_begin` on a batch still out waits for it first,** as `gsj_go` does: a static batch polled with `gsj_done`
+    and begun again ran its parts twice and left its count at 255, so the next `gsj_wait` slept for ever.
+  - **`gsj_open` on an OODOS without threads** (before 2.17), on two CPUs, returns `GS_OK` with no worker, as on one
+    CPU: it returned `GS_E_FULL`. `GS_E_FULL` is now listed, for a later worker refused.
+  - **The makers' scaler entry** is written through a `volatile` pointer, so the bank is stored last whatever the
+    compiler does.
+  - **A part's stack** measured: the worker's loop and GS's deepest path take 320 bytes of a worker's 2 KB; a part's
+    own code may use up to 1 KB (gs/gsj.h, docs/jobs.md).
+  - **What a part may call:** the job-safe calls may make OODOS calls themselves (`gsr_cols_at`'s `MEM_ALLOC` and
+    `TH_WAIT` for a new height); the docs no longer say a part makes none.
+
 - **Jobs: a frame's work on both CPUs** (oogs#23, step G1 of the oocs wiki's "OODOS threads and OOGS jobs", on
   OODOS 2.17's threads; [docs/jobs.md](docs/jobs.md)):
   - **`gsj_`** (`gs/gsj.h`): a batch of jobs, each split into parts that run on the workers and on the caller of
