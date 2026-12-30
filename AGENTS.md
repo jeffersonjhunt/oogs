@@ -6,14 +6,14 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
 ## How work is run
 
 - This repository follows the rules across the OOCS repositories in the oocs repository's `AGENTS.md`, and the
-  **sdlc skill** (code-monkeys, 1.10.0 or later) with these settings:
+  **sdlc skill** (code-monkeys, 1.14.0 or later) with these settings:
 
   <!-- sdlc:begin -->
   tracker: gitea
   release.model: train
   roles.coordinator: claude-coord
   roles.builder: claude-builder
-  skill.min_version: 1.10.0
+  skill.min_version: 1.14.0
   setup.roles: coordinated
   setup.hub: oocs
   setup.model: none
@@ -71,8 +71,9 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
   (`ci/check.sh`, the Makefile, the workflow, `tools/builder/Dockerfile`); when unsure, no `--args`. Otherwise
   name the parts the change touches: `test-oo2` for a change to the tests on the OO-2 alone (`test/oo2/`),
   `test-host` for one to the host checks alone (`test/host/`). The mark `gate` on the commit, with the arguments
-  in it, and the run's page are the record. A run can wait many minutes for the build host's lock before it
-  starts.
+  in it, and the run's page are the record. A run holds the build host's gate lock shared, beside one other job
+  (gate scaffold 4), and can wait many minutes for it before it starts. A job is capped at 12 cores: `nproc` in
+  it still says 24, so what sizes itself by `nproc` takes at most 12 (the Makefile's `JOBS` is half of it).
   - **In a job nothing comes from a desk:** the emulator is ooe-6502 at [ci/ooe-6502.pin](ci/ooe-6502.pin), its
     test API's library built in the job as oocs's `tools/ooe-gate.sh` builds it; oodos, oocc and what the rig is
     built from are fetched at their pins from the job's own server. Nothing is taken from oocs's tools.
@@ -80,12 +81,13 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
     its own CP/M images by cpmtools, but no `gs_` test boots a card of the rig's, so each waits for OOGS's card
     alone (the rig's `oo2_progtest` with `CARDS gs_card`, [test/oo2/tests.cmake](test/oo2/tests.cmake)), and the
     Makefile configures the rig with `OODOS_CPMTOOLS=here`, so it asks for no `docker`.
-  - **The fallback, when the runner is out of reach:** `gate.sh --host any LOG sh ci/check.sh` (the fleet's gate
-    tool), or `sh ci/check.sh` at a desk; or the gate as it was, with checkouts beside this one:
-    `make gate OODOS=<oodos> OOE_6502_BUILD=<build>`, the build from oocs's
-    `tools/ooe-gate.sh "$(cat ci/ooe-6502.pin)"`.
-  - **What stays off the runner:** the measurements ([test/README.md](test/README.md): `OODOS_MEASURE=1`), which
-    are no part of the gate and need a quiet named host.
+  - **If the runner is down, tell the owner.** There is no fallback gate. At a desk, `sh ci/check.sh`, or
+    `make gate OODOS=<oodos> OOE_6502_BUILD=<build>` with checkouts beside this one (the build from oocs's
+    `tools/ooe-gate.sh "$(cat ci/ooe-6502.pin)"`), is a quick check, not the gate.
+  - **The measurements** ([test/README.md](test/README.md): `OODOS_MEASURE=1`) are no part of the gate. They
+    print the emulated machine's times (its own clock and cycles), not the host's, so a run of them on the runner
+    is a `--cmd` run with no quiet host; a step that times the host itself would ask for one (`--quiet-host`, or
+    `/gate/gate-quiet` around the step: [tools/builder/README.md](tools/builder/README.md)).
 
   A change to words alone is content: read your own diff. **What the gate takes:** 3 minutes in the builder image
   on a 16-CPU desk (2026-12-28: `gs_render` is 2 of them), nothing cached; a build host's time is not measured
