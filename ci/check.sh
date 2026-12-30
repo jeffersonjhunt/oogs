@@ -69,6 +69,8 @@ fetch() {
         git -C "$d" cat-file -e "$c^{commit}"
     done
 }
+# A build's width: nproc, at most 12. A job on the fleet's runner is capped at 12 cores, and nproc there still says 24.
+width() { n=$(nproc 2>/dev/null || echo 4); [ "$n" -le 12 ] || n=12; echo "$n"; }
 pin() { sed -n "s/^$1 *?= *\([0-9a-f]*\)\$/\1/p" Makefile; }
 rigpin() { git -C "$CACHE/oodos.git" show "$OODOS_PIN:test/oo2/CMakeLists.txt" | sed -n "s/^set($1 \([0-9a-f]*\))\$/\1/p"; }
 
@@ -95,7 +97,7 @@ case $PARTS in *test-oo2*)
         git -C "$CACHE/ooe-6502.git" archive "$OOE_PIN" | tar -x -C "$OOE/src"
         cmake -S "$OOE/src" -B "$OOE/build" -DCMAKE_BUILD_TYPE=Release -DEMU_SANITIZE=OFF > "$OOE/configure.log" 2>&1 ||
             { tail -30 "$OOE/configure.log"; exit 1; }
-        cmake --build "$OOE/build" --target emu_test_api -j "$(nproc 2>/dev/null || echo 4)" > "$OOE/build.log" 2>&1 ||
+        cmake --build "$OOE/build" --target emu_test_api -j "$(width)" > "$OOE/build.log" 2>&1 ||
             { tail -30 "$OOE/build.log"; exit 1; }
         touch "$OOE/.built"
     fi
