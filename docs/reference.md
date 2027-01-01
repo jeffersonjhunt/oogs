@@ -225,7 +225,8 @@ for (the card's VSYNC); then the buffers turn and the frame counter counts one. 
 
 **On today's OODOS the flip waits in the call** until the blank: the buffer that was shown is free to draw into when
 it returns. A flip that returns at once, the program drawing on while the card waits for the blank, needs vertical
-blank events from OODOS (O3, oodos issue 199, OODOS 2.16), and comes with them.
+blank events from OODOS (O3, oodos issue 199), and comes with them; the OODOS GS's tests run on (the Makefile's
+`OODOS_PIN`, after 2.17) has none.
 
 ### gsd_interval, gsd_vsync
 
@@ -452,7 +453,8 @@ into a surface the main thread locked; the main thread uploads, flips and waits.
 
 ## What today's OODOS sets the limits of
 
-G1 runs on OODOS 2.14 and the OO-2's card as they are. Where the design wants more than they give, GS does the best
+G1 runs on OODOS 2.12 or later and the OO-2's card as they are. Where the design wants more than they give, GS does
+the best
 they allow, and this is where it will change, without a change to GS's calls:
 
 - **The flip waits.** No vertical blank events yet (O3, oodos issue 199): `gsd_flip` waits in the call for the blank
