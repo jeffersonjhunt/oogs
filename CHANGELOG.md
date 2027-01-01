@@ -14,6 +14,22 @@
   - **What a part may call:** the job-safe calls may make OODOS calls themselves (`gsr_cols_at`'s `MEM_ALLOC` and
     `TH_WAIT` for a new height); the docs no longer say a part makes none.
 
+- **Fixed point: 16.16 multiply and divide for any game** (oogs#37, the oocs wiki's "NorthBridge multiply and
+  divide", step 5; [docs/reference.md](docs/reference.md#fixed-point-gsf_)):
+  - **`gsf_`** (`gs/gsf.h`, complete alone): `gsf_mul` and `gsf_div`, whose answers are id Software's FixedMul's and
+    FixedDiv's bit for bit, FixedDiv's clamp included; where id's FixedDiv has no answer (`a` the most negative, the
+    quotient outside 32 bits or `b` 0), the clamp's. Both job-safe.
+  - **Two libraries:** `build/oogs.lib` by oocc's runtime helpers, which never touches the NorthBridge's unit; and
+    `build/oogs-muldiv.lib`, every module built with `cl65 -muldiv`, with `gsf_` in assembly on the unit
+    (`src/gsf_md.s`), for a program built with `-muldiv`; it forces in `__oocc_muldiv`, so it links only so.
+    `make test-host` checks both libraries' segments.
+  - **Tests:** `gs_fixed` (test/oo2/test_fixed.cpp, `GSF.816` with oogs.lib on the rig's kit and `GSFM.816` built with
+    `-muldiv` with oogs-muldiv.lib on kit oo2/0.17): every pair of 35 edges and seeded pairs, 8,192 in each build,
+    against FixedMul and FixedDiv computed in the test in 64-bit arithmetic. Its measurement: about 1,560 and 2,900
+    cycles a call by the helpers, 60 and 180 on the unit (reported, not pinned).
+  - **The pin:** `OOCC_PIN` oocc `main` f6e598078 (oocc#293's `-muldiv`, oocc pull request 298), until the release
+    with `-muldiv` is tagged; it moves to the tag before this merges.
+
 - **Jobs: a frame's work on both CPUs** (oogs#23, step G1 of the oocs wiki's "OODOS threads and OOGS jobs", on
   OODOS 2.17's threads; [docs/jobs.md](docs/jobs.md)):
   - **`gsj_`** (`gs/gsj.h`): a batch of jobs, each split into parts that run on the workers and on the caller of

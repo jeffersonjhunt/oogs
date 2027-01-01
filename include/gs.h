@@ -140,6 +140,7 @@ unsigned gs_shutdown(void);
 #include "gs/gsd.h"
 #include "gs/gst.h"
 #include "gs/gsi.h"
+#include "gs/gsf.h"             /* (oogs#37) 16.16 fixed point, gsf_: complete alone, like gs/gsj.h */
 #include "gs/gsl.h"
 #include "gs/gsp.h"
 #include "gs/gsn.h"

@@ -70,6 +70,24 @@ add_custom_command(
     COMMENT "GSNBIG.SMP and GSNSTRM.RAW, GSN's sample of 144 KB and its stream's file"
     VERBATIM)
 
+# (oogs issue 37) GSF.816, the fixed point's test program (progs/gsf.c, with progs/gsf_cases.h), linked the same way;
+# and GSFM.816, the same built with cl65 -muldiv and linked with oogs-muldiv.lib, the library built so (the Makefile).
+set(GS_LIB_MD "${OOGS_SRC}/build/oogs-muldiv.lib")
+add_custom_command(
+    OUTPUT "${GS_BUILD}/GSF.816"
+    COMMAND sh -c "\"$0\" -t oodos -O -I \"$1\" -o \"$2\" -m \"$2.map\" \"$3\" \"$4\" 2> \"$2.warn\" || { cat \"$2.warn\"; exit 1; }; if [ -s \"$2.warn\" ]; then cat \"$2.warn\"; exit 1; fi"
+            "${OOGS_OOCC}/bin/cl65" "${OOGS_SRC}/include" "${GS_BUILD}/GSF.816" "${GS_TEST}/progs/gsf.c" "${GS_LIB}"
+    DEPENDS "${GS_TEST}/progs/gsf.c" "${GS_TEST}/progs/gsf_cases.h" "${GS_LIB}" ${GS_HEADERS}
+    COMMENT "GSF.816, OOGS's fixed point's test program, with oogs.lib"
+    VERBATIM)
+add_custom_command(
+    OUTPUT "${GS_BUILD}/GSFM.816"
+    COMMAND sh -c "\"$0\" -t oodos -O -muldiv -I \"$1\" -o \"$2\" -m \"$2.map\" \"$3\" \"$4\" 2> \"$2.warn\" || { cat \"$2.warn\"; exit 1; }; if [ -s \"$2.warn\" ]; then cat \"$2.warn\"; exit 1; fi"
+            "${OOGS_OOCC}/bin/cl65" "${OOGS_SRC}/include" "${GS_BUILD}/GSFM.816" "${GS_TEST}/progs/gsf.c" "${GS_LIB_MD}"
+    DEPENDS "${GS_TEST}/progs/gsf.c" "${GS_TEST}/progs/gsf_cases.h" "${GS_LIB_MD}" ${GS_HEADERS}
+    COMMENT "GSFM.816, OOGS's fixed point's test program built with -muldiv, with oogs-muldiv.lib"
+    VERBATIM)
+
 # GSR.816, G5a's and G5b's test program for columns and runs (progs/gsr.c, with progs/gsr_scene.h and gsr_rscene.h),
 # linked the same way.
 add_custom_command(
@@ -106,11 +124,13 @@ add_custom_command(
     OUTPUT "${GS_BUILD}/card.img"
     COMMAND "${Python3_EXECUTABLE}" -I "${MKSYSCARD}" ${SYSCARD_ARGS} --command "GST.816=${GS_BUILD}/GST.816"
             --command "GSG.816=${GS_BUILD}/GSG.816" --command "GSX.816=${GS_BUILD}/GSX.816"
+            --command "GSF.816=${GS_BUILD}/GSF.816" --command "GSFM.816=${GS_BUILD}/GSFM.816"
             --command "GSN.816=${GS_BUILD}/GSN.816" --command "GSR.816=${GS_BUILD}/GSR.816"
             --command "GSJ.816=${GS_BUILD}/GSJ.816" --command "GSJH.816=${GS_BUILD}/GSJH.816" ${GS_DATA_ARGS}
             --data "GSNBIG.SMP=${GS_BUILD}/GSNBIG.SMP" --data "GSNSTRM.RAW=${GS_BUILD}/GSNSTRM.RAW"
             --size 4M "${GS_BUILD}/card.img"
     DEPENDS ${SYSCARD_DEPS} "${GS_BUILD}/GST.816" "${GS_BUILD}/GSG.816" "${GS_BUILD}/GSX.816" ${GS_DATA_PATHS}
+            "${GS_BUILD}/GSF.816" "${GS_BUILD}/GSFM.816"
             "${GS_BUILD}/GSN.816" "${GS_BUILD}/GSNBIG.SMP" "${GS_BUILD}/GSNSTRM.RAW" "${GS_BUILD}/GSR.816"
             "${GS_BUILD}/GSJ.816" "${GS_BUILD}/GSJH.816"
     COMMENT "OOGS's tests' card: the shell, GST.816 to GSJH.816, G3's files and GSN's"
@@ -160,6 +180,11 @@ oo2_progtest(gs_sound SHARES 3 SOURCE "${GS_TEST}/test_sound.cpp" ${GS_DEFS})
 oo2_progtest(gs_render SOURCE "${GS_TEST}/test_render.cpp" ${GS_DEFS})
 target_sources(test_gs_render PRIVATE "${OOGS_SRC}/src/gsr_ref.c")
 target_include_directories(test_gs_render PRIVATE "${OOGS_SRC}/include" "${OOGS_SRC}/src" "${GS_TEST}/progs")
+# (oogs issue 37) The fixed point: GSF.816 on the rig's kit, GSFM.816 on kit oo2/0.17, the first with the
+# NorthBridge's multiply and divide unit (chipset revision 7). The operands from progs/gsf_cases.h, built in.
+oo2_progtest(gs_fixed SOURCE "${GS_TEST}/test_fixed.cpp" ${GS_DEFS} OOGS_OO2_KIT_17="${OO2_KITS}/0.17")
+target_include_directories(test_gs_fixed PRIVATE "${GS_TEST}/progs")
+add_dependencies(gs_tests test_gs_fixed)
 # G1's jobs (oogs issue 23): on kit oo2/0.16, the dual-816 card, CPU 1 on and off.
 oo2_progtest(gs_jobs SOURCE "${GS_TEST}/test_jobs.cpp" ${GS_DEFS} OOGS_OLDCARD="${GS_BUILD}/oldcard.img"
              OOGS_OLD_KIT="${GS_OLD_KIT}")

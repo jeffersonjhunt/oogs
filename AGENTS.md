@@ -49,6 +49,9 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
   rig's build folder carries that pin in its name (the Makefile's `RIG_BUILD`), so at a desk a move starts from a
   new folder and never boots the old emulator's kits. What
   oodos's rig is built from (its own oocc, oofs, oobasic, ooap) is pinned by oodos, and moves with `OODOS_PIN`.
+- **Two libraries** (oogs issue 37): `build/oogs.lib`, and `build/oogs-muldiv.lib`, every module built with OOCC's
+  `-muldiv` (the NorthBridge's multiply and divide unit) and `src/gsf_md.s` in `src/gsf.c`'s place, for programs built
+  with it. `oogs.lib` never touches the unit. The tests and the host check take both.
 - **Tests:** `make test-oo2 OODOS=<oodos> OOE_6502_BUILD=<build>` ([test/README.md](test/README.md)): GST.816 on
   oodos's rig at `OODOS_PIN`, on the emulated OO-2 (ooe-6502), against OODOS 2 and the OO-2's cards. Each step
   ships its software path first and its hardware path when its gate opens. Tests wait on conditions, never on time.
