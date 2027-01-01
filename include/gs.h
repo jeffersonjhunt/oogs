@@ -3,8 +3,8 @@
  * The core, prefix gs_: the version, the caps, the errors, gs_init and gs_shutdown. A program includes this file
  * alone: it brings the modules' headers (gs/gsd.h display, gs/gss.h surfaces, gs/gst.h transfers and file loads,
  * gs/gsi.h input and timing, gs/gsl.h draw lists, gs/gsp.h sprites, tiles and fonts, gs/gsn.h sound, gs/gsr.h scaled
- * columns) after it. docs/reference.md, docs/drawing.md, docs/transfers.md, docs/sound.md and docs/rendering.md are the
- * reference for every call.
+ * columns, gs/gsj.h jobs on the CPUs, gs/gsa.h the OO-AP's jobs) after it. docs/reference.md, docs/drawing.md,
+ * docs/transfers.md, docs/sound.md, docs/rendering.md and docs/jobs.md are the reference for every call.
  *
  * The rules every call keeps:
  *
@@ -44,6 +44,7 @@
 #define GS_E_NOFUNC    0x0001u /* OODOS has no such call: no font manager before OODOS 2.9 */
 #define GS_E_BADNAME   0x0011u /* a font's name over 55 characters */
 #define GS_E_BADFONT   0x001Au /* not a font OODOS loads */
+#define GS_E_NOJOB     0x001Bu /* (OODOS 2.18) the OO-AP's: a poll with no job to poll (gs/gsa.h) */
 #define GS_E_ISDIR     0x0010u /* a folder's handle or path where a file is needed: gst_fload, gst_fload_path,
                                * gsn_sample_fload, gsn_music_fload, gsn_stream_ffeed */
 /* gst_fload_path passes FS_OPEN's errors through too: GS_E_NOTFOUND (no such file), and the file group's others
@@ -117,7 +118,8 @@ struct gs_caps {
 /* caps.flags2 (G5) */
 #define GSC2_SCOL    0x0001u /* the video card's scaled-column command (V4, oo-2 issue 42), and OODOS's VID_DRAW
                               * takes it: gsr_cols on the card. Not yet in any card or OODOS: 0 */
-#define GSC2_APJOB   0x0002u /* OODOS gives programs the OO-AP's jobs and overlays. Not yet: 0 */
+#define GSC2_APJOB   0x0002u /* an OO-AP OODOS drives, and OODOS gives programs its jobs and overlays (group $15's
+                              * interface 2, OODOS 2.18): gsa_open can take it (gs/gsa.h) */
 
 /* Start GS: the first call. `version` is GS_VERSION as the program was built; `caps` (may be 0) is filled as its
  * len asks. Reads OODOS's versions and the cards; takes nothing (the display is gsd_mode's, the input gsi_open's,
@@ -129,11 +131,12 @@ unsigned gs_init(unsigned version, struct gs_caps *caps);
 /* GS's own copy of the caps, filled at gs_init (0 before it). */
 const struct gs_caps *gs_caps(void);
 
-/* End GS: gives back what it holds (the sound card, the input device, the display, every surface GS made), so the
- * program leaves nothing behind. OODOS would do the same at the program's end however it ended; gs_shutdown is for a program that
- * goes on without GS. Surfaces left after gsd_close are freed too: GS takes the display back for the moment, in the
- * mode shown, to free them (OODOS frees a surface only for the program holding the display); if another program
- * holds it then, OODOS frees them at the program's end. gs_init may be called again after it. */
+/* End GS: gives back what it holds (the OO-AP if gsa_open took it, the sound card, the input device, the display, every
+ * surface GS made), so the program leaves nothing behind. OODOS would do the same at the program's end however it
+ * ended; gs_shutdown is for a program that goes on without GS. Surfaces left after gsd_close are freed too: GS takes
+ * the display back for the moment, in the mode shown, to free them (OODOS frees a surface only for the program holding
+ * the display); if another program holds it then, OODOS frees them at the program's end. gs_init may be called again
+ * after it. */
 unsigned gs_shutdown(void);
 
 #include "gs/gss.h"
@@ -145,5 +148,6 @@ unsigned gs_shutdown(void);
 #include "gs/gsn.h"
 #include "gs/gsr.h"
 #include "gs/gsj.h"
+#include "gs/gsa.h"
 
 #endif

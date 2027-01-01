@@ -100,6 +100,29 @@ add_custom_command(
     COMMENT "GSJH.816, the jobs sample with the walk's hold (test 19)"
     VERBATIM)
 
+# GSA.APP, G5d's OO-AP jobs' test program (progs/gsa.c, oogs issue 17), a bundle: COMMAND.816, linked the same way,
+# with EXAMPLE.MC beside it, ooap's own example overlay (the emulator's copy at its pin, as oodos's tests take it), and
+# BAD.MC, the same with one byte changed (mkbad.py). GSA.816, the same program alone, goes on OODOS 2.16's card.
+load_cache("${ooe-6502_DIR}" READ_WITH_PREFIX GS_OOE_ CMAKE_HOME_DIRECTORY) # (the emulator's source)
+set(GS_EXAMPLE_MC "${GS_OOE_CMAKE_HOME_DIRECTORY}/test/host/ooap_traces/example.mc")
+set(GS_APP "${GS_BUILD}/GSA.APP")
+add_custom_command(
+    OUTPUT "${GS_BUILD}/GSA.816"
+    COMMAND sh -c "\"$0\" -t oodos -O -I \"$1\" -o \"$2\" -m \"$2.map\" \"$3\" \"$4\" 2> \"$2.warn\" || { cat \"$2.warn\"; exit 1; }; if [ -s \"$2.warn\" ]; then cat \"$2.warn\"; exit 1; fi"
+            "${OOGS_OOCC}/bin/cl65" "${OOGS_SRC}/include" "${GS_BUILD}/GSA.816" "${GS_TEST}/progs/gsa.c" "${GS_LIB}"
+    DEPENDS "${GS_TEST}/progs/gsa.c" "${GS_LIB}" ${GS_HEADERS}
+    COMMENT "GSA.816, OOGS's OO-AP jobs' test program, with oogs.lib"
+    VERBATIM)
+add_custom_command(
+    OUTPUT "${GS_APP}/COMMAND.816" "${GS_APP}/EXAMPLE.MC" "${GS_APP}/BAD.MC"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${GS_APP}"
+    COMMAND ${CMAKE_COMMAND} -E copy "${GS_BUILD}/GSA.816" "${GS_APP}/COMMAND.816"
+    COMMAND ${CMAKE_COMMAND} -E copy "${GS_EXAMPLE_MC}" "${GS_APP}/EXAMPLE.MC"
+    COMMAND "${Python3_EXECUTABLE}" -I "${GS_TEST}/mkbad.py" "${GS_EXAMPLE_MC}" "${GS_APP}/BAD.MC"
+    DEPENDS "${GS_BUILD}/GSA.816" "${GS_EXAMPLE_MC}" "${GS_TEST}/mkbad.py"
+    COMMENT "GSA.APP: GSA.816 as COMMAND.816, EXAMPLE.MC and BAD.MC"
+    VERBATIM)
+
 # The card: the shell, GST.816, GSG.816, GSX.816, GSN.816, GSR.816, GSJ.816 and GSJH.816 in /System/Commands, G3's
 # files in /GS and GSN's in SYSTEM.OOF's root; SYSTEM.OOF of 4 MB for them.
 add_custom_command(
@@ -107,13 +130,15 @@ add_custom_command(
     COMMAND "${Python3_EXECUTABLE}" -I "${MKSYSCARD}" ${SYSCARD_ARGS} --command "GST.816=${GS_BUILD}/GST.816"
             --command "GSG.816=${GS_BUILD}/GSG.816" --command "GSX.816=${GS_BUILD}/GSX.816"
             --command "GSN.816=${GS_BUILD}/GSN.816" --command "GSR.816=${GS_BUILD}/GSR.816"
-            --command "GSJ.816=${GS_BUILD}/GSJ.816" --command "GSJH.816=${GS_BUILD}/GSJH.816" ${GS_DATA_ARGS}
+            --command "GSJ.816=${GS_BUILD}/GSJ.816" --command "GSJH.816=${GS_BUILD}/GSJH.816"
+            --command "GSA.APP=${GS_APP}" ${GS_DATA_ARGS}
             --data "GSNBIG.SMP=${GS_BUILD}/GSNBIG.SMP" --data "GSNSTRM.RAW=${GS_BUILD}/GSNSTRM.RAW"
             --size 4M "${GS_BUILD}/card.img"
     DEPENDS ${SYSCARD_DEPS} "${GS_BUILD}/GST.816" "${GS_BUILD}/GSG.816" "${GS_BUILD}/GSX.816" ${GS_DATA_PATHS}
             "${GS_BUILD}/GSN.816" "${GS_BUILD}/GSNBIG.SMP" "${GS_BUILD}/GSNSTRM.RAW" "${GS_BUILD}/GSR.816"
-            "${GS_BUILD}/GSJ.816" "${GS_BUILD}/GSJH.816"
-    COMMENT "OOGS's tests' card: the shell, GST.816 to GSJH.816, G3's files and GSN's"
+            "${GS_BUILD}/GSJ.816" "${GS_BUILD}/GSJH.816" "${GS_APP}/COMMAND.816" "${GS_APP}/EXAMPLE.MC"
+            "${GS_APP}/BAD.MC"
+    COMMENT "OOGS's tests' card: the shell, GST.816 to GSJH.816, GSA.APP, G3's files and GSN's"
     VERBATIM)
 add_custom_target(gs_card DEPENDS "${GS_BUILD}/card.img")
 
@@ -139,9 +164,10 @@ add_custom_command(
     OUTPUT "${GS_BUILD}/oldcard.img"
     COMMAND "${Python3_EXECUTABLE}" -I "${GS_TEST}/mkold.py" "${GS_TEST}/oodos-2.16-card.pin" "${GS_OLD_GZ}"
             $<TARGET_FILE:oofs.tool> "${OODOS_ROOT}/tools/mkcard.py" "${GS_BUILD}/oldcard.img"
-            "GSJ.816=${GS_BUILD}/GSJ.816"
+            "GSJ.816=${GS_BUILD}/GSJ.816" "GSA.816=${GS_BUILD}/GSA.816"
     DEPENDS "${GS_TEST}/mkold.py" "${GS_TEST}/oodos-2.16-card.pin" "${GS_OLD_GZ}" oofs.tool "${GS_BUILD}/GSJ.816"
-    COMMENT "OODOS 2.16's released card with GSJ.816 (oogs issue 31)"
+            "${GS_BUILD}/GSA.816"
+    COMMENT "OODOS 2.16's released card with GSJ.816 and GSA.816 (oogs issues 31, 17)"
     VERBATIM)
 add_custom_target(gs_oldcard DEPENDS "${GS_BUILD}/oldcard.img")
 add_dependencies(gs_card oo2_card oo2_oofsbin oo2_progs)
@@ -164,6 +190,10 @@ target_include_directories(test_gs_render PRIVATE "${OOGS_SRC}/include" "${OOGS_
 oo2_progtest(gs_jobs SOURCE "${GS_TEST}/test_jobs.cpp" ${GS_DEFS} OOGS_OLDCARD="${GS_BUILD}/oldcard.img"
              OOGS_OLD_KIT="${GS_OLD_KIT}")
 add_dependencies(test_gs_jobs gs_oldcard)
-foreach(t core draw xfer sound render jobs)
+# G5d's OO-AP jobs (oogs issue 17): the kit with the OO-AP fitted (and without), and OODOS 2.16's card.
+oo2_progtest(gs_ap SOURCE "${GS_TEST}/test_ap.cpp" ${GS_DEFS} OOGS_OLDCARD="${GS_BUILD}/oldcard.img"
+             OOGS_OLD_KIT="${GS_OLD_KIT}")
+add_dependencies(test_gs_ap gs_oldcard)
+foreach(t core draw xfer sound render jobs ap)
     add_dependencies(gs_tests test_gs_${t})
 endforeach()

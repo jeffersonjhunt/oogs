@@ -17,7 +17,7 @@ Each test waits for OOGS's card alone: the rig's own cards are not built (the ri
 `CARDS gs_card`, in [oo2/tests.cmake](oo2/tests.cmake)), and the rig is configured with `OODOS_CPMTOOLS=here`, so
 nothing here needs Docker.
 
-`make test-oo2` builds `build/oogs.lib` (by oocc at `OOCC_PIN`, 1.15.0, unless `OOCC` names another), takes oodos at
+`make test-oo2` builds `build/oogs.lib` (by oocc at `OOCC_PIN` unless `OOCC` names another), takes oodos at
 `OODOS_PIN` by `git archive` from `OODOS` (nothing there changes), and builds the rig with
 [oo2/tests.cmake](oo2/tests.cmake): `GST.816`, the test program ([oo2/progs/gst.c](oo2/progs/gst.c)), linked with
 the library by the same oocc, on a card with OODOS's shell; then runs `gs_` tests (`ONLY`, ctest's `-R`, picks
@@ -87,6 +87,21 @@ COM1, since the rig's labels are 2.17's. The sample's speedup on two CPUs, and h
 ```
 OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-ooe-<ci/ooe-6502.pin's first 12>-build/test_gs_jobs
 ```
+
+G5d's OO-AP jobs are [oo2/test_ap.cpp](oo2/test_ap.cpp) with `GSA.APP` ([oo2/progs/gsa.c](oo2/progs/gsa.c) as its
+`COMMAND.816`, with `EXAMPLE.MC`, ooap's own example overlay as the emulator vendors it at its pin, and `BAD.MC`, the
+same with one byte changed by [oo2/mkbad.py](oo2/mkbad.py)), on COM1, the kit booted with the OO-AP fitted (the test
+API's `set_ooap`). Every value is compared with a model of the jobs computed in the test: `gs_caps`' `ap_fw` and
+`ap_features` against the card's own `DP_FWVER` and `DP_FEATURES`; `GSC2_APJOB` clear and `gsa_open` refused on
+OODOS 2.16's card with the card fitted (`GSA.816` added to it) and with no card; one batch's write, two chained
+VADDs and its read; the example overlay loaded from the bundle by its name, and `BAD.MC` refused with the card's
+status and reason; two batches sent without waiting, each with its own results; `gsa_done` then `gsa_wait`; the card
+given back by `gsa_close` and `gs_shutdown` but not when the program holds it itself (GSA holds on a byte the test
+writes while the test reads the kernel's holder, `ap_own`); `gsa_wait` on a card held from answering (its `CONTROL`'s
+`RUN` cleared through the test API) returning `GS_E_IO` once OODOS's 10 s of the emulated machine run out; and the
+refusals. [host/gsa_check.c](host/gsa_check.c)
+(in `make test-host`) builds `src/gsa_rec.c` with the host's C compiler and checks every field of `gsa_pack`'s record
+against the host contract's offsets, by the names in oocc's vendored `<ooap/ooap.h>`.
 
 `make test-host` (part of `make gate`) also runs [host/segments.sh](host/segments.sh): it takes each object out of
 `oogs.lib` with oocc's `ar65` and reads its segment list with `od65`, and fails if one has no code in `LIBCODE2` or any

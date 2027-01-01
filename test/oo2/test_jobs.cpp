@@ -30,9 +30,10 @@ namespace
     const std::string GS_CARD = OOGS_CARD;
     const std::string KIT_16 = OOGS_OO2_KIT_16;
     const std::string OLD_CARD = OOGS_OLDCARD, OLD_KIT = OOGS_OLD_KIT;
-    // kernel.inc's at OODOS_PIN (oodos's test_oo2_threads's): a record's fields, its states and flags, TH_WAIT's tag.
+    // kernel.inc's at OODOS_PIN (oodos's test_oo2_threads's): a record's fields, its states and flags, TH_WAIT's tag
+    // (26 from OODOS 2.18, whose WQ_AP, the OO-AP's lock, comes before it; 25 in 2.17).
     constexpr unsigned PR_ID = 2, PR_STATE = 3, PR_FLAGS = 5, PR_WAITQ = 58, K_PROCS = 64;
-    constexpr uint8_t PS_RUNNING = 1, PS_READY = 3, PS_SLEEP = 4, PF_THREAD = 0x08, WQ_ADDR = 25;
+    constexpr uint8_t PS_RUNNING = 1, PS_READY = 3, PS_SLEEP = 4, PF_THREAD = 0x08, WQ_ADDR = 26;
     constexpr unsigned FRAMES = 30, PARTS = 8, ROUNDS = 20, GSJ_PARTS = 64;
 
     /// Kit oo2/0.16 with CPU 1 as `cpu1` says, at the main screen's shell (GS's display is the main screen's).

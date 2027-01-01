@@ -286,8 +286,10 @@ static void read_caps(struct gs_caps *c)
         c->ap_fw = (uint16_t)(ap.fwver << 8 | ap.fwver >> 8);
         c->ap_features = (uint16_t)(ap.features[0] | (unsigned)ap.features[2] << 8);
     }
-    /* flags2: GSC2_SCOL and GSC2_APJOB wait for the card's scaled-column command and OODOS's OO-AP jobs, which no
-     * card or OODOS has yet: 0. */
+    /* (G5d) GSC2_APJOB: OODOS 2.18's group $15 interface 2 (the OO-AP's jobs), and a card it drives. GSC2_SCOL waits
+     * for the card's scaled-column command, which no card has yet: 0. */
+    if ((c->flags & GSC_OOAP) && group(&v, 0x15) >= 2)
+        c->flags2 |= GSC2_APJOB;
 }
 
 /* ---- the calls ----------------------------------------------------------------------------------------------- */
@@ -339,6 +341,8 @@ unsigned gs_shutdown(void)
 {
     if (!gs__inited)
         return GS_E_INIT;
+    if (gs__hooks.ap_shutdown)   /* (G5d) the OO-AP, its batch out waited for */
+        gs__hooks.ap_shutdown();
     if (gs__hooks.snd_shutdown)  /* (G4) the sound card first: its events come by the input device */
         gs__hooks.snd_shutdown();
     if (gs__hooks.rnd_shutdown)  /* (G5) the scalers' memory, and the textures */

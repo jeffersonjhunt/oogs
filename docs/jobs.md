@@ -76,6 +76,19 @@ unsigned gsj_done(const struct gsj_batch *b);  /* 1 once every part has finished
   OODOS's `TH_JOIN` 0, so it neither waits for nor collects a music or loader thread the game started, and the game's
   own `thrd_join` of one still gets its code.
 
+### With the OO-AP
+
+On a machine with an OO-AP (caps `GSC2_APJOB`), the card is a third worker: the main thread sends the frame's vector
+work to it before the CPUs' parts, and waits for it after them ([ooap.md](ooap.md)). Nothing in `gsj_` changes.
+
+```c
+gsa_go(&ap);          /* the card starts */
+gsj_go(&cpu);         /* the second CPU takes parts */
+gsj_wait(&cpu);       /* this CPU takes parts too */
+gsa_wait(&ap);        /* then the card's results */
+gsd_flip();
+```
+
 ## What a part may call
 
 A part runs on any thread. Of GS's calls these are **job-safe**:
