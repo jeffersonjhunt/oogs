@@ -100,6 +100,8 @@ A part runs on any thread. Of GS's calls these are **job-safe**:
 | `gst_copy` | a copy in the program's memory, no OODOS call |
 | `gss_addr` of a surface the main thread holds locked | it reads the surface's address and pitch |
 | `gsj_cpus` | it reads a byte |
+| `gsa_pack` | it writes only its record |
+| `gsf_mul`, `gsf_div` | they keep nothing between calls |
 
 **Everything else is the main thread's,** `gsr_cols` and `gsr_runs` among them: they lock surfaces into the aperture
 (`gss_lock` keeps plain counts and stamps), keep shared tables, or make OODOS calls whose results GS reads back.
