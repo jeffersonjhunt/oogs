@@ -258,6 +258,9 @@ struct gs__hooks {
     /* (G5) rnd_shutdown() gs_shutdown's: every set of scalers closed (their memory given back to OODOS) and every
      *              texture forgotten. */
     void (*rnd_shutdown)(void);
+    /* (G5d) ap_shutdown() gs_shutdown's: gsa_close, the OO-AP given back if gsa_open took it (set by gsa_open, so a
+     *              program that never calls it doesn't link gsa_). */
+    void (*ap_shutdown)(void);
 };
 extern struct gs__hooks gs__hooks;
 

@@ -12,8 +12,8 @@
 # they are called by full path. A compiler warning fails the build.
 BUILD      ?= build
 OODOS      ?= ../oodos
-OODOS_PIN  ?= b0758325e061daf1239f157f99fecd62f6c03ee7
-OOCC_PIN   ?= faeda5c2cf0a9a10feca80357fe3b7023c5c12ea
+OODOS_PIN  ?= ee5c080b5eeeb5685ca354da1067df5fa32c4536
+OOCC_PIN   ?= 7b2d76df09de77fa202de981136886bc5fc82844
 OODOS_SRC   = $(abspath $(BUILD))/oodos-$(OODOS_PIN)
 # The rig's build folder carries the emulator's pin (ci/ooe-6502.pin) as well as oodos's: the rig keeps the kits'
 # paths in its cache, so a folder made for one emulator would boot its kits again after the pin moves.
@@ -25,7 +25,7 @@ ONLY       ?= ^gs_
 # each waits for OOGS's card alone (test/oo2/tests.cmake). A job on the fleet's runner has no Docker.
 RIG_ENV     = OODOS_CPMTOOLS=here
 
-MODULES     = gs gsd gss gst gsi gsl gsp gsn gsr gsr_ref gsj
+MODULES     = gs gsd gss gst gsi gsl gsp gsn gsr gsr_ref gsj gsa gsa_rec
 ASM         = copy gsr_col gsj_rmw
 HEADERS     = include/gs.h $(wildcard include/gs/*.h) src/gs_int.h src/gs_draw.h src/gsr_gen.h
 OBJ         = $(MODULES:%=$(BUILD)/obj/%.o) $(ASM:%=$(BUILD)/obj/%.o)
@@ -68,7 +68,7 @@ $(BUILD)/oogs.lib: $(OBJ)
 # Each public header compiles alone, so a program may include any of them first.
 $(BUILD)/headers.ok: $(HEADERS) $(BUILD)/oocc.txt
 	@mkdir -p $(BUILD)/hdr
-	@set -e; for h in gs.h gs/gsl.h gs/gsp.h gs/gsn.h gs/gsr.h gs/gsj.h; do printf '#include <%s>\nint main(void) { return 0; }\n' $$h > $(BUILD)/hdr/t.c; \
+	@set -e; for h in gs.h gs/gsl.h gs/gsp.h gs/gsn.h gs/gsr.h gs/gsj.h gs/gsa.h; do printf '#include <%s>\nint main(void) { return 0; }\n' $$h > $(BUILD)/hdr/t.c; \
 	    $(call cc,$(BUILD)/hdr/t.c,$(BUILD)/hdr/t.o); done
 	@touch $@
 
@@ -84,12 +84,20 @@ test-oo2: $(BUILD)/oogs.lib
 # gsr_col_ref and the pixel rule, by the host's C compiler (HOSTCC), C99, a warning failing it. test/host/segments.sh:
 # every object in oogs.lib has its code in LIBCODE2 and none in another code segment, read by oocc's ar65 and od65.
 HOSTCC     ?= cc
-test-host: $(BUILD)/host/gsr_check $(BUILD)/oogs.lib
+test-host: $(BUILD)/host/gsr_check $(BUILD)/host/gsa_check $(BUILD)/oogs.lib
 	$(BUILD)/host/gsr_check
+	$(BUILD)/host/gsa_check
 	sh test/host/segments.sh "$$(cat $(BUILD)/oocc.txt)" $(BUILD)/oogs.lib $(BUILD)/host/segments
 $(BUILD)/host/gsr_check: test/host/gsr_check.c src/gsr_ref.c src/gsr_gen.h include/gs.h include/gs/gsr.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -I include -I src -o $@ test/host/gsr_check.c src/gsr_ref.c
+# test/host/gsa_check.c: gsa_pack's record (src/gsa_rec.c) against the host contract's offsets, by their names in
+# the contract's own header as oocc vendors it (<ooap/ooap.h>: -iquote its folder alone, so the host's C library
+# stays the host's).
+$(BUILD)/host/gsa_check: test/host/gsa_check.c src/gsa_rec.c include/gs.h include/gs/gsa.h $(BUILD)/oocc.txt
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -I include -iquote "$$(cat $(BUILD)/oocc.txt)/include/ooap" -o $@ \
+	    test/host/gsa_check.c src/gsa_rec.c
 
 gate: all test-host test-oo2
 
