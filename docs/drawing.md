@@ -73,8 +73,9 @@ card has drawn it, so both return with the list drawn and `gsl_wait` returns at 
 card may still be reading a list's buffer after a `GSL_NOWAIT` submit; GS waits for it itself before the list
 changes (`gsl_begin`, a queue call, `gsl_init` or `gsl_select` on it), so the program needn't.
 
-**The seam for OODOS's batched call.** OODOS's batched or non-waiting draw call (O2, oodos issue 200, planned for
-OODOS 2.16) sends many commands in one call. GS's hardware layer has an entry for it, empty today: when OODOS has the
+**The seam for OODOS's batched call.** OODOS's batched or non-waiting draw call (O2, oodos issue 200) sends many
+commands in one call; the OODOS GS's tests run on (the Makefile's `OODOS_PIN`, after 2.17) doesn't have it. GS's
+hardware layer has an entry for it, empty today: when OODOS has the
 call, `gs_init` sees it in OODOS's video interface version and fills the entry, and `gsl_submit` sends each list in one
 call, with `GSL_NOWAIT` returning before the card has drawn it. The list's form is already the card's (each command its
 operation, its arguments' length, then its arguments), so nothing is rebuilt. A program written now gains it by

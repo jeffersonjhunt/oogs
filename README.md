@@ -33,7 +33,8 @@ placed at its own row, for sprites, overlays and anything see-through; jobs (oog
 across the dual-816 card's two CPUs by a few calls (`gsj_`, on OODOS 2.17's threads), the same calls run in turn on
 one CPU, and `gsr_cols_at` for drawing a view in parts; the OO-AP's jobs (oogs issue 17, G5d): the card opened
 beside the program's own arithmetic, an overlay from the program's bundle, job records from named fields, and batches
-sent and waited for as `gsj_`'s are (`gsa_`, on OODOS 2.18 and oocc's `<ooap.h>`). Not yet: the card's path for
+sent and waited for as `gsj_`'s are (`gsa_`, on OODOS 2.18 and oocc's `<ooap.h>`); fixed point (oogs issue 37):
+16.16 multiply and divide (`gsf_`), and `build/oogs-muldiv.lib` beside `build/oogs.lib`. Not yet: the card's path for
 columns (G5c), DOOM's columns and spans (G6), and assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
 the work is on the OOCS project board on Gitea.
 
@@ -44,7 +45,8 @@ GS needs OOCC 1.17.0 or later (`cl65 -t oodos`, the LARGE model OODOS's programs
 `<ooap.h>`'s OO-AP jobs for `gsa_`).
 
 ```
-make OODOS=<an oodos checkout>      # build/oogs.lib; oocc at OOCC_PIN built once and cached if OOCC isn't given
+make OODOS=<an oodos checkout>      # build/oogs.lib and build/oogs-muldiv.lib; oocc at OOCC_PIN built once and
+                                    # cached if OOCC isn't given
 cl65 -t oodos -O -I include -o GAME.816 game.c build/oogs.lib
 ```
 
@@ -73,7 +75,8 @@ gs_shutdown();
 ```
 
 [docs/reference.md](docs/reference.md), [docs/drawing.md](docs/drawing.md), [docs/transfers.md](docs/transfers.md),
-[docs/sound.md](docs/sound.md) and [docs/rendering.md](docs/rendering.md) are the programmer's reference: every call, its records and errors, and what today's
+[docs/sound.md](docs/sound.md), [docs/rendering.md](docs/rendering.md), [docs/jobs.md](docs/jobs.md) and
+[docs/ooap.md](docs/ooap.md) are the programmer's reference: every call, its records and errors, and what today's
 OODOS sets the limits of (the flip waits for the blank in the call until OODOS has vertical blank events; the input area
 is GS's own, up to date at each poll). [docs/transfers.md](docs/transfers.md#how-data-moves-on-the-oo-2), "How data
 moves on the OO-2", says how files, pictures and sounds reach memory and the cards by DMA, and which call to use when.

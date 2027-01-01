@@ -76,15 +76,15 @@ unsigned load_level(const char *path, unsigned long *level)
 }
 ```
 
-**C's `open()` and `read()` aren't there yet.** OOCC 1.11.0's `<unistd.h>` and `<fcntl.h>` declare them, but its
-library for OODOS doesn't have them, so a program that calls them doesn't link. oocc issue 174 adds them; `read()`
-will then be one `FS_READ`, DMA as above.
+**C's `open()` and `read()` are there** (oocc issue 174, in OOCC from 1.13.0; GS's minimum is later): a file's
+`read()` is one `FS_READ`, DMA as above.
 
-**C's `fread()` is slower.** It reads into its stream's own buffer and then copies from that buffer into the
-program's memory, so the CPU copies every byte, and it makes more, smaller reads: about 133 ms for the same 64 KB
-(oocc issue 177). For bulk data the program reads itself (levels, maps), call `FS_READ` into a large buffer, as above;
-pictures and sounds bound for a card can go there from the file without it (below). Keep
-`fread()` for small, scattered reads.
+**C's `fread()`, for small requests, copies through its stream's buffer.** A request smaller than the stream's buffer
+(2 KB) is read into that buffer and copied from it by the CPU. A request at least that large, or one across a bank,
+goes straight into the program's memory (oocc issue 177, in OOCC from 1.13.0). The 133 ms for 64 KB in the table
+below was measured with OOCC 1.11.0, before that, when `fread()` copied every byte; it has not been measured again.
+For bulk data the program reads itself (levels, maps), `FS_READ` into a large buffer, as above, is the measured way;
+pictures and sounds bound for a card can go there from the file without it (below).
 
 **Loading straight to the video card.** Data on its way to the card needn't pass through the program at all:
 
@@ -257,8 +257,9 @@ A load from memory is for sound the program makes or changes itself, or has in m
 
 ## The times measured
 
-Measured on the emulated OO-2, in the machine's own time (its millisecond clock, at 10.23 MHz): OODOS at GS's
-`OODOS_PIN`, the default kit. Each figure is for a 256 x 256 I8 surface, 64 KB, and averages 8 runs while the file is
+Measured on the emulated OO-2, in the machine's own time (its millisecond clock, at 10.23 MHz), on 2026-12-23: OODOS
+at GS's `OODOS_PIN` of that day (oodos 40c7d0a8, after 2.14) and OOCC 1.11.0, the default kit. Both pins have moved
+since (the Makefile has today's) and the figures have not been taken again. Each figure is for a 256 x 256 I8 surface, 64 KB, and averages 8 runs while the file is
 in OODOS's sector cache. "First read" is a single run with the file not yet cached. These are measurements, reported
 and not pinned. `test_xfer.cpp`'s measurement prints them (`OODOS_MEASURE=1`).
 
@@ -272,7 +273,7 @@ and not pinned. `test_xfer.cpp`'s measurement prints them (`OODOS_MEASURE=1`).
 | `gst_upload` through the aperture alone | | 103.6 ms |
 | `FS_READ` in 4 KB reads | | 49.6 ms |
 | `FS_READ` in 512-byte reads | | 293 ms |
-| C's `fread()` (32 KB a call) | | 133 ms |
+| C's `fread()` (32 KB a call), OOCC 1.11.0 | | 133 ms |
 
 Small packed rectangles, 256 calls of each size, each into a surface that GS keeps mapped
 between calls. The time given is for one call.
