@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **The OO-AP's jobs** (oogs#17, step G5d of the oocs wiki's "oogs-g5-plan", for any game's offload;
+  [docs/ooap.md](docs/ooap.md)), on OODOS 2.18's group `$15` interface 2 and oocc's `<ooap.h>` (oocc#294), which
+  keeps vector memory and the direct mode:
+  - **`gsa_`** (`gs/gsa.h`): `gsa_open` and `gsa_close` (the card taken by `ooap_open`, or used as it is when the
+    program holds it already, and then left held; `gs_shutdown` gives back only what `gsa_open` took); `gsa_load`,
+    an overlay by its name from the program's own folder, its bundle (`PROC_PATH`'s); `gsa_pack`, the card's 44-byte
+    JOB record from named fields; and batches, `gsa_run`, `gsa_go`, `gsa_done` and `gsa_wait`, the one batch that is
+    out kept by GS so its results are never lost when the next is sent (OODOS drops them then). `gsa_pack` is
+    job-safe; every other `gsa_` call is the main thread's. A wait for the batch out is OODOS's settle (one holder
+    call that isn't a job's, `ooap_free(0)`, then a poll), 10 s at most: a card that stops answering gives `GS_E_IO`,
+    never a poll for ever (the review of pull request 39).
+  - **Caps:** `GSC2_APJOB` is set with an OO-AP OODOS drives and group `$15`'s interface 2. `GS_E_NOJOB` (`$1B`).
+  - **Tests:** `gs_ap` (test/oo2/test_ap.cpp, `GSA.APP` with ooap's example overlay, on the kit with the OO-AP fitted,
+    and OODOS 2.16's card), the R14-7 check of `ap_fw` and `ap_features` with a card fitted among them; and
+    `test/host/gsa_check.c`, `gsa_pack`'s record against the host contract's offsets.
+  - **The pins:** `OODOS_PIN` oodos `main` ee5c080b (group `$15`'s interface 2, oodos#272); `OOCC_PIN` oocc 1.17.0
+    (the tag `oocc-1.17.0`: `-muldiv`, oocc#293, and oocc#294's `<ooap.h>`), GS's minimum OOCC now. `test_jobs`'
+    `WQ_ADDR` is 26 from OODOS 2.18, whose OO-AP lock (`WQ_AP`) comes before it. AGENTS.md: GS calls OODOS through
+    `<oodos.h>` and `<ooap.h>`.
+
 - **G1's review follow-ups** (oogs#31):
   - **`gsj_begin` on a batch still out waits for it first,** as `gsj_go` does: a static batch polled with `gsj_done`
     and begun again ran its parts twice and left its count at 255, so the next `gsj_wait` slept for ever.
@@ -27,8 +47,7 @@
     `-muldiv` with oogs-muldiv.lib on kit oo2/0.17): every pair of 35 edges and seeded pairs, 8,192 in each build,
     against FixedMul and FixedDiv computed in the test in 64-bit arithmetic. Its measurement: about 1,560 and 2,900
     cycles a call by the helpers, 60 and 180 on the unit (reported, not pinned).
-  - **The pin:** `OOCC_PIN` oocc `main` f6e598078 (oocc#293's `-muldiv`, oocc pull request 298), until the release
-    with `-muldiv` is tagged; it moves to the tag before this merges.
+  - **Needs oocc 1.17.0** (`oocc-1.17.0`, its `-muldiv`, oocc#293), GS's minimum and `OOCC_PIN` since G5d.
 
 - **Jobs: a frame's work on both CPUs** (oogs#23, step G1 of the oocs wiki's "OODOS threads and OOGS jobs", on
   OODOS 2.17's threads; [docs/jobs.md](docs/jobs.md)):

@@ -6,7 +6,7 @@ surfaces (`gss_`), transfers (`gst_`), and input and timing (`gsi_`); [drawing.m
 (`gsl_`) and sprites, tiles and fonts (`gsp_`); [transfers.md](transfers.md) covers G3: transfers by DMA, loads from
 files, and how data moves on the OO-2, sound's loads and streams too; [sound.md](sound.md) covers G4: sound (`gsn_`);
 [rendering.md](rendering.md) covers G5: scaled columns and runs (`gsr_`: walls, sprites, overlays); [jobs.md](jobs.md)
-covers jobs (`gsj_`): a frame's work on both CPUs. The headers say
+covers jobs (`gsj_`): a frame's work on both CPUs; [ooap.md](ooap.md) covers the OO-AP's jobs (`gsa_`). The headers say
 the same of each call, beside its declaration; where the two differ, that is a fault to fix.
 
 - [Building a program with GS](#building-a-program-with-gs)
@@ -23,8 +23,9 @@ the same of each call, beside its declaration; where the two differ, that is a f
 
 ## Building a program with GS
 
-GS needs OOCC 1.15.0 or later (its scalers' lock is a C11 mutex, `<threads.h>`), and OODOS 2.12 or later (screen
-modes) on the OO-2; jobs run on more than one CPU from OODOS 2.17 (threads):
+GS needs OOCC 1.17.0 or later (its scalers' lock is a C11 mutex, `<threads.h>`; `-muldiv` and `<ooap.h>` are
+1.17.0's), and OODOS 2.12 or later (screen modes) on the OO-2; jobs run on more than one CPU from OODOS 2.17
+(threads):
 
 ```
 cl65 -t oodos -O -I <oogs>/include -o GAME.816 game.c <oogs>/build/oogs.lib
@@ -59,7 +60,8 @@ on the stack, `JSL` to the call's name with a `_` before it.
 - **A call returns 0 or an error.** OODOS's errors come through as OODOS numbers them (`GS_E_BADARG` 2,
   `GS_E_APERTURE` 25 and the rest in `gs.h`); GS's own are from `$80`: `GS_E_VERSION`, `GS_E_INIT` (gs_init not
   called, or twice), `GS_E_STATE` (not now: no display, no buffers, a surface not locked), `GS_E_NOMODE`,
-  `GS_E_FORMAT`, and G4's `GS_E_HELD` (another program holds the sound card). The few calls that return something
+  `GS_E_FORMAT`, and G4's `GS_E_HELD` (another program holds the sound card); G5d passes OODOS 2.18's `GS_E_NOJOB`
+  (`$1B`) through. The few calls that return something
   else say so: `gss_addr`, `gsi_event`, `gsi_ms`, `gsi_frame`, `gsd_front`, `gsd_back`, `gs_caps`, `gsi_state`,
   and G4's `gsn_playing`, `gsn_music_state`, `gsn_stream_need` and `gsn_stream_state`.
 - **A record grows only at its end.** Every record GS fills (`gs_caps`, `gsd_modeinfo`, `gsd_screen`, `gsi_state`)
@@ -156,7 +158,7 @@ The caps, `struct gs_caps`:
 | `flags2` | Value | What |
 |---|---|---|
 | `GSC2_SCOL` | `$0001` | the video card's scaled-column command (V4, oo-2 issue 42), and OODOS's `VID_DRAW` takes it: `gsr_cols` on the card ([rendering.md](rendering.md)). No card or OODOS has it yet: 0 |
-| `GSC2_APJOB` | `$0002` | OODOS gives programs the OO-AP's jobs and overlays. Not yet: 0 |
+| `GSC2_APJOB` | `$0002` | an OO-AP OODOS drives (`GSC_OOAP`), and OODOS gives programs its jobs and overlays (group `$15`'s interface 2, OODOS 2.18): `gsa_open` can take it ([ooap.md](ooap.md)) |
 
 Errors: `GS_E_VERSION`, `GS_E_INIT` (called twice), `GS_E_BADARG` (`caps->len` under 2).
 
@@ -166,7 +168,7 @@ Errors: `GS_E_VERSION`, `GS_E_INIT` (called twice), `GS_E_BADARG` (`caps->len` u
 
 ### gs_shutdown
 
-`unsigned gs_shutdown(void)`: the sound card given back (`gsn_close`), the input device given back, every surface GS made freed, the display given back. The
+`unsigned gs_shutdown(void)`: the OO-AP given back if `gsa_open` took it (`gsa_close`), the sound card given back (`gsn_close`), the input device given back, every surface GS made freed, the display given back. The
 program leaves nothing behind; OODOS would do the same at its end however it ended. Surfaces left after `gsd_close`
 are freed too: OODOS frees a surface only for the program holding the display, so GS takes it back for the moment, in
 the mode shown (`VID_OPEN` with `VSM_CURRENT`), frees them and gives it back; if another program holds it then, OODOS
@@ -436,6 +438,8 @@ into a surface the main thread locked; the main thread uploads, flips and waits.
 | `gss_addr` | job-safe for a surface the main thread holds locked |
 | `gsj_cpus`, `gsj_done` | job-safe: they read bytes |
 | `gsj_open`, `gsj_close`, `gsj_begin`, `gsj_add`, `gsj_go`, `gsj_wait` | main thread (one batch out at a time, the main thread's) |
+| `gsa_pack` | job-safe: it writes only its record |
+| `gsa_open`, `gsa_close`, `gsa_load`, `gsa_run`, `gsa_go`, `gsa_done`, `gsa_wait` | main thread (OODOS keeps the OO-AP's batch out for the program, not a thread; [ooap.md](ooap.md)) |
 | `gs_init`, `gs_caps`, `gs_shutdown` | main thread |
 | every `gsd_` call | main thread (`gsd_flip` and `gsd_vsync` sleep there while a worker runs on) |
 | `gss_alloc`, `gss_free`, `gss_lock`, `gss_unlock`, `gss_unmap_all` | main thread |
