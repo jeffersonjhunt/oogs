@@ -388,7 +388,7 @@ static void close_(void)
     check("open 3", gsa_open());
     check("alloc 3", ooap_alloc(64, &h));
     check("close 3", gsa_close());
-    sayn("held 3 close", held());
+    sayn("close 3 held", held());
     check("shutdown 3", gs_shutdown());
     sayn("held 3", held());
     hold(3);

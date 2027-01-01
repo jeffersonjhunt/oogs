@@ -128,6 +128,19 @@ namespace
         /// A batch's line: its answer, status, done, first and index.
         std::vector<long> batch(const std::string &what) const { return values(what); }
 
+        /// GSA has said the whole line "gsa: WHAT ..." (its end too: a line said before a hold may still be on its way
+        /// out of COM1 when the stage byte is set), within the bound.
+        bool said(const std::string &what)
+        {
+            const std::string key = "gsa: " + what + " ";
+            const bool ok = run_until(*this, [&] {
+                const size_t at = out.find(key);
+                return at != std::string::npos && out.find("\r\n", at) != std::string::npos;
+            }, 120000);
+            if (!ok)
+                std::printf("  no whole line \"%s...\" in:\n%s\n", key.c_str(), out.c_str());
+            return ok;
+        }
         /// GSA's stage byte is `n` (its hold), within the bound.
         bool stage_is(const std::map<std::string, uint32_t> &a, uint8_t n)
         {
@@ -272,15 +285,18 @@ TEST(gsa_close_and_gs_shutdown_give_the_card_back_but_not_one_the_program_holds)
         return addresses(m.out, "GSA");
     }();
     REQUIRE(m.stage_is(a, 1));
+    REQUIRE(m.said("held 1"));
     CHECK(m.value("held 1") == APF_CARD);
     CHECK(m.owner() == 0);
     m.rig.poke_physical(a.at("go"), 1);
     REQUIRE(m.stage_is(a, 2));
+    REQUIRE(m.said("held 2"));
     CHECK(m.value("held 2") == APF_CARD);
     CHECK(m.owner() == 0);
     m.rig.poke_physical(a.at("go"), 2);
     REQUIRE(m.stage_is(a, 3));
-    CHECK(m.value("held 3 close") == (APF_CARD | APF_HELD | APF_MINE));
+    REQUIRE(m.said("held 3"));
+    CHECK(m.value("close 3 held") == (APF_CARD | APF_HELD | APF_MINE));
     CHECK(m.value("held 3") == (APF_CARD | APF_HELD | APF_MINE));
     CHECK(m.owner() != 0);
     m.rig.poke_physical(a.at("go"), 3);
