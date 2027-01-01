@@ -262,8 +262,10 @@ A game that draws both posts and runs at every height plans for both figures: at
 
 ## The times measured
 
-On the emulated OO-2 at 10.23 MHz, OODOS 2.14 (oodos at oogs's `OODOS_PIN`), by GSR.816's `bench`
-(`OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-build/test_gs_render`, [test/README.md](../test/README.md)): each figure is
+On the emulated OO-2 at 10.23 MHz, on 2026-12-25, OODOS 2.14 (oodos at oogs's `OODOS_PIN` of that day, 40c7d0a8),
+by GSR.816's `bench` (`OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-ooe-<ci/ooe-6502.pin's first 12>-build/test_gs_render`,
+[test/README.md](../test/README.md)). The pin has moved since, and so has `gsr_cols`' walk (oogs issue 19: the
+texture's bank read once a call); the figures have not been taken again. Each figure is
 ten calls of `gsr_cols` timed by the machine's millisecond clock, the scalers made first, into the 320 × 200 back
 buffer (locked for the frame) unless it says otherwise. A call's figure is the whole call: GS's checks and lock, the
 walk, every column.
