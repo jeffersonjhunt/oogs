@@ -17,10 +17,10 @@
   - **Tests:** `gs_ap` (test/oo2/test_ap.cpp, `GSA.APP` with ooap's example overlay, on the kit with the OO-AP fitted,
     and OODOS 2.16's card), the R14-7 check of `ap_fw` and `ap_features` with a card fitted among them; and
     `test/host/gsa_check.c`, `gsa_pack`'s record against the host contract's offsets.
-  - **The pins:** `OODOS_PIN` oodos `main` ee5c080b (group `$15`'s interface 2, oodos#272); `OOCC_PIN` oocc `main`
-    7b2d76df0 (oocc#294's `<ooap.h>`). **`OOCC_PIN` moves to the tag of the oocc release with `-muldiv` (oocc#293)
-    before this merges**, and that release becomes GS's minimum OOCC. `test_jobs`' `WQ_ADDR` is 26 from OODOS 2.18,
-    whose OO-AP lock (`WQ_AP`) comes before it. AGENTS.md: GS calls OODOS through `<oodos.h>` and `<ooap.h>`.
+  - **The pins:** `OODOS_PIN` oodos `main` ee5c080b (group `$15`'s interface 2, oodos#272); `OOCC_PIN` oocc 1.17.0
+    (the tag `oocc-1.17.0`: `-muldiv`, oocc#293, and oocc#294's `<ooap.h>`), GS's minimum OOCC now. `test_jobs`'
+    `WQ_ADDR` is 26 from OODOS 2.18, whose OO-AP lock (`WQ_AP`) comes before it. AGENTS.md: GS calls OODOS through
+    `<oodos.h>` and `<ooap.h>`.
 
 - **G1's review follow-ups** (oogs#31):
   - **`gsj_begin` on a batch still out waits for it first,** as `gsj_go` does: a static batch polled with `gsj_done`

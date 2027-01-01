@@ -40,8 +40,8 @@ the work is on the OOCS project board on Gitea.
 Building and using it
 ---------------------
 
-GS needs the OOCC release with `-muldiv` or later (`cl65 -t oodos`, the LARGE model OODOS's programs use; its C11
-threads for jobs, and `<ooap.h>`'s OO-AP jobs for `gsa_`); until it is tagged, oocc `main` 7b2d76df0.
+GS needs OOCC 1.17.0 or later (`cl65 -t oodos`, the LARGE model OODOS's programs use; its C11 threads for jobs, and
+`<ooap.h>`'s OO-AP jobs for `gsa_`).
 
 ```
 make OODOS=<an oodos checkout>      # build/oogs.lib; oocc at OOCC_PIN built once and cached if OOCC isn't given
