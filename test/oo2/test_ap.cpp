@@ -65,16 +65,19 @@ namespace
             return rig.peek_physical(*a);
         }
 
-        /// GSA `line` run to its "closed" line and the prompt; a fault (the shell's "ended by") fails it at once.
+        /// GSA `line` run to its "closed" line and the prompt.
         void run(const std::string &line)
         {
             command(*this, "GSA " + line);
             closed();
         }
+        /// GSA's end: "closed"; its end by a failed step (the shell's "exit code") or a fault ("ended by") fails it at
+        /// once.
         void closed()
         {
             const bool got = run_until(*this, [&] {
-                return out.find("gsa: closed\r\n") != std::string::npos || out.find(": ended by") != std::string::npos;
+                return out.find("gsa: closed\r\n") != std::string::npos || out.find(": ended by") != std::string::npos ||
+                       out.find("GSA: exit code") != std::string::npos;
             }, 600000);
             if (!got || out.find("gsa: closed\r\n") == std::string::npos)
                 std::printf("  no \"gsa: closed\" in:\n%s\n", out.c_str());

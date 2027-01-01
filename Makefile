@@ -7,9 +7,9 @@
 #                                              # and every object's code in LIBCODE2
 #   make gate OOE_6502_BUILD=<a build>         # all three: the repository's gate (AGENTS.md)
 #
-# OOCC names a built oocc (its bin/cl65 and the rest). Without it, oocc at OOCC_PIN, GS's minimum (1.11.0), is built
-# once per machine and cached, by oodos's tools/toolchain/oocc.sh at OODOS_PIN. oocc's tools share cc65's names, so
-# they are called by full path. A compiler warning fails the build.
+# OOCC names a built oocc (its bin/cl65 and the rest). Without it, oocc at OOCC_PIN, GS's minimum (the -muldiv
+# release, oocc main 7b2d76df0 until it is tagged), is built once per machine and cached, by oodos's
+# tools/toolchain/oocc.sh at OODOS_PIN. oocc's tools share cc65's names, so they are called by full path. A compiler warning fails the build.
 BUILD      ?= build
 OODOS      ?= ../oodos
 OODOS_PIN  ?= ee5c080b5eeeb5685ca354da1067df5fa32c4536

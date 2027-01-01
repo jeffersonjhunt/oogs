@@ -31,17 +31,20 @@ file; G5a, scaled columns (oogs issue 14): a whole frame's list of posts drawn i
 or a frame in memory, for any ray-cast, 2.5D or sprite-scaling game; G5b, runs (oogs issue 15): parts of posts, each
 placed at its own row, for sprites, overlays and anything see-through; jobs (oogs issue 23): a frame's work split
 across the dual-816 card's two CPUs by a few calls (`gsj_`, on OODOS 2.17's threads), the same calls run in turn on
-one CPU, and `gsr_cols_at` for drawing a view in parts. Not yet: the card's and the OO-AP's paths (the
-rest of G5), DOOM's columns and spans (G6), and assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
+one CPU, and `gsr_cols_at` for drawing a view in parts; the OO-AP's jobs (oogs issue 17, G5d): the card opened
+beside the program's own arithmetic, an overlay from the program's bundle, job records from named fields, and batches
+sent and waited for as `gsj_`'s are (`gsa_`, on OODOS 2.18 and oocc's `<ooap.h>`). Not yet: the card's path for
+columns (G5c), DOOM's columns and spans (G6), and assets (G7). The design is the oocs wiki page "OOGS design" (oogs issue 1), with the owner's decisions marked in it;
 the work is on the OOCS project board on Gitea.
 
 Building and using it
 ---------------------
 
-GS needs OOCC 1.15.0 or later (`cl65 -t oodos`, the LARGE model OODOS's programs use; its C11 threads for jobs).
+GS needs the OOCC release with `-muldiv` or later (`cl65 -t oodos`, the LARGE model OODOS's programs use; its C11
+threads for jobs, and `<ooap.h>`'s OO-AP jobs for `gsa_`); until it is tagged, oocc `main` 7b2d76df0.
 
 ```
-make OODOS=<an oodos checkout>      # build/oogs.lib; oocc 1.15.0 built once and cached if OOCC isn't given
+make OODOS=<an oodos checkout>      # build/oogs.lib; oocc at OOCC_PIN built once and cached if OOCC isn't given
 cl65 -t oodos -O -I include -o GAME.816 game.c build/oogs.lib
 ```
 

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **The OO-AP's jobs** (oogs#17, step G5d of the oocs wiki's "oogs-g5-plan", for any game's offload;
+  [docs/ooap.md](docs/ooap.md)), on OODOS 2.18's group `$15` interface 2 and oocc's `<ooap.h>` (oocc#294), which
+  keeps vector memory and the direct mode:
+  - **`gsa_`** (`gs/gsa.h`): `gsa_open` and `gsa_close` (the card taken by `ooap_open`, or used as it is when the
+    program holds it already, and then left held; `gs_shutdown` gives back only what `gsa_open` took); `gsa_load`,
+    an overlay by its name from the program's own folder, its bundle (`PROC_PATH`'s); `gsa_pack`, the card's 44-byte
+    JOB record from named fields; and batches, `gsa_run`, `gsa_go`, `gsa_done` and `gsa_wait`, the one batch that is
+    out kept by GS so its results are never lost when the next is sent (OODOS drops them then). `gsa_pack` is
+    job-safe; every other `gsa_` call is the main thread's.
+  - **Caps:** `GSC2_APJOB` is set with an OO-AP OODOS drives and group `$15`'s interface 2. `GS_E_NOJOB` (`$1B`).
+  - **Tests:** `gs_ap` (test/oo2/test_ap.cpp, `GSA.APP` with ooap's example overlay, on the kit with the OO-AP fitted,
+    and OODOS 2.16's card), the R14-7 check of `ap_fw` and `ap_features` with a card fitted among them; and
+    `test/host/gsa_check.c`, `gsa_pack`'s record against the host contract's offsets.
+  - **The pins:** `OODOS_PIN` oodos `main` ee5c080b (group `$15`'s interface 2, oodos#272); `OOCC_PIN` oocc `main`
+    7b2d76df0 (oocc#294's `<ooap.h>`). **`OOCC_PIN` moves to the tag of the oocc release with `-muldiv` (oocc#293)
+    before this merges**, and that release becomes GS's minimum OOCC. `test_jobs`' `WQ_ADDR` is 26 from OODOS 2.18,
+    whose OO-AP lock (`WQ_AP`) comes before it. AGENTS.md: GS calls OODOS through `<oodos.h>` and `<ooap.h>`.
+
 - **G1's review follow-ups** (oogs#31):
   - **`gsj_begin` on a batch still out waits for it first,** as `gsj_go` does: a static batch polled with `gsj_done`
     and begun again ran its parts twice and left its count at 255, so the next `gsj_wait` slept for ever.

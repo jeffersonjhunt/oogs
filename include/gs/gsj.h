@@ -30,13 +30,13 @@
  * and the caller of gsj_wait runs its parts: the frame is slower, never stuck.
  *
  * **What a part may call.** A part runs on any thread. Of GS's calls only these are safe in a part ("job-safe"):
- * gsr_cols_at, gsr_col_ref, gsr_run_ref, gst_copy, and gss_addr of a surface the main thread holds locked; everything
- * else is the main thread's (docs/reference.md marks every call). A part's own code should keep to its own work and
- * make as few OODOS calls as it can: two threads' calls take turns in the kernel. The job-safe calls may make some
- * themselves, correctly: gsr_cols_at's first draw of a new height takes memory (MEM_ALLOC) and may wait for the
+ * gsr_cols_at, gsr_col_ref, gsr_run_ref, gst_copy, gsa_pack, and gss_addr of a surface the main thread holds locked;
+ * everything else is the main thread's (docs/reference.md marks every call). A part's own code should keep to its own
+ * work and make as few OODOS calls as it can: two threads' calls take turns in the kernel. The job-safe calls may make
+ * some themselves, correctly: gsr_cols_at's first draw of a new height takes memory (MEM_ALLOC) and may wait for the
  * makers' lock (TH_WAIT). gsj_'s own calls are the main thread's too: a part that calls gsj_begin, gsj_wait or
- * gsj_close on its own batch hangs. Parts draw into memory or into a surface the main thread locked before gsj_go;
- * the main thread uploads, flips and waits.
+ * gsj_close on its own batch hangs. Parts draw into memory or into a surface the main thread locked before gsj_go; the
+ * main thread uploads, flips and waits.
  *
  * **A part's stack.** A part on a worker runs on the worker's stack, 2 KB of bank 0 (thrd_create's). The worker's
  * own loop takes about 70 bytes of it before a part starts, and GS's deepest path in a part about 250 more: measured

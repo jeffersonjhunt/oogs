@@ -131,11 +131,12 @@ unsigned gs_init(unsigned version, struct gs_caps *caps);
 /* GS's own copy of the caps, filled at gs_init (0 before it). */
 const struct gs_caps *gs_caps(void);
 
-/* End GS: gives back what it holds (the sound card, the input device, the display, every surface GS made), so the
- * program leaves nothing behind. OODOS would do the same at the program's end however it ended; gs_shutdown is for a program that
- * goes on without GS. Surfaces left after gsd_close are freed too: GS takes the display back for the moment, in the
- * mode shown, to free them (OODOS frees a surface only for the program holding the display); if another program
- * holds it then, OODOS frees them at the program's end. gs_init may be called again after it. */
+/* End GS: gives back what it holds (the OO-AP if gsa_open took it, the sound card, the input device, the display, every
+ * surface GS made), so the program leaves nothing behind. OODOS would do the same at the program's end however it
+ * ended; gs_shutdown is for a program that goes on without GS. Surfaces left after gsd_close are freed too: GS takes
+ * the display back for the moment, in the mode shown, to free them (OODOS frees a surface only for the program holding
+ * the display); if another program holds it then, OODOS frees them at the program's end. gs_init may be called again
+ * after it. */
 unsigned gs_shutdown(void);
 
 #include "gs/gss.h"

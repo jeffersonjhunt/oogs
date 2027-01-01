@@ -37,13 +37,17 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
 
 - **Build:** `make` (the [Makefile](Makefile)): `build/oogs.lib` by OOCC's `cl65 -t oodos -O`, every public header
   compiled alone, a warning failing the build. C and ca65 assembly both use OOCC's calling convention; the hot paths
-  are hand-written in assembly (`src/*.s`). **The minimum OOCC is 1.15.0** (oogs issue 23: the jobs, and the
-  scalers' lock, use its C11 `<threads.h>`; 1.11.0 before, the owner, 2026-12-23): `OOCC_PIN` is its tag's commit,
-  built once per machine by oodos's `tools/toolchain/oocc.sh` when `OOCC` names no other. GS's code is in
-  `LIBCODE2`, the second library bank, a bank of its own beside OOCLib's `LIBCODE` (`make test-host` checks every
-  object); it calls OODOS through OOCC's `<oodos.h>` only.
-- **Pins:** `OOCC_PIN` (oocc 1.15.0) and `OODOS_PIN` (the oodos whose rig runs the tests, and whose `oocc.sh` builds
-  oocc: OODOS 2.17, threads), both commits on their repositories' `main`, in the Makefile; and the emulator,
+  are hand-written in assembly (`src/*.s`). **The minimum OOCC is the release with `-muldiv`** (oocc issue 293),
+  the first with `<ooap.h>`'s jobs (oocc issue 294, which G5d's `gsa_` builds on, oogs issue 17); 1.15.0 before
+  (oogs issue 23: the jobs, and the scalers' lock, use its C11 `<threads.h>`), 1.11.0 before that. `OOCC_PIN` is its
+  tag's commit, built once per machine by oodos's `tools/toolchain/oocc.sh` when `OOCC` names no other. **Until that
+  release is tagged, `OOCC_PIN` is oocc `main` 7b2d76df0** (it has 294's `<ooap.h>`), and it moves to the tag before
+  G5d merges. GS's code is in `LIBCODE2`, the second library bank, a bank of its own beside OOCLib's `LIBCODE`
+  (`make test-host` checks every object); it calls OODOS through OOCC's `<oodos.h>` and `<ooap.h>` only (the owner,
+  2026-12-31, oogs issue 17).
+- **Pins:** `OOCC_PIN` (oocc `main` 7b2d76df0, to be the `-muldiv` release's tag) and `OODOS_PIN` (the oodos whose rig
+  runs the tests, and whose `oocc.sh` builds oocc: oodos `main` ee5c080b, OODOS 2.18's group `$15` interface 2, until
+  2.18 has its release commit), both commits on their repositories' `main`, in the Makefile; and the emulator,
   ooe-6502, a commit on its `main`, in [ci/ooe-6502.pin](ci/ooe-6502.pin). **To move the emulator's pin:** the new commit's whole id in that
   file, on a branch of its own or with the change that needs it, and that branch's gate with no `--args`. The
   rig's build folder carries that pin in its name (the Makefile's `RIG_BUILD`), so at a desk a move starts from a
