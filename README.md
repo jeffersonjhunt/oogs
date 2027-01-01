@@ -48,6 +48,10 @@ make OODOS=<an oodos checkout>      # build/oogs.lib; oocc at OOCC_PIN built onc
 cl65 -t oodos -O -I include -o GAME.816 game.c build/oogs.lib
 ```
 
+A program built with OOCC's `-muldiv` (the NorthBridge's multiply and divide unit) links `build/oogs-muldiv.lib`, GS
+built the same way, in place of `build/oogs.lib`. Its fixed point (`gsf_`, oogs issue 37: 16.16 multiply and divide
+with id Software's FixedMul's and FixedDiv's answers) is then on the unit.
+
 A program includes `<gs.h>` alone. The frame loop:
 
 ```c

@@ -2,6 +2,7 @@
 # use), and its tests on the emulated OO-2 (test/oo2, on oodos's test rig).
 #
 #   make                                       # build/oogs.lib, and every header compiled alone
+#                                              # (and build/oogs-muldiv.lib: the same built with cl65 -muldiv)
 #   make test-oo2 OOE_6502_BUILD=<a build>     # the tests, under OODOS on the emulated OO-2 (test/README.md)
 #   make test-host                             # the host checks (test/host): the scaled column, by the host's cc,
 #                                              # and every object's code in LIBCODE2
@@ -28,9 +29,13 @@ RIG_ENV     = OODOS_CPMTOOLS=here
 MODULES     = gs gsd gss gst gsi gsl gsp gsn gsr gsr_ref gsj gsa gsa_rec
 ASM         = copy gsr_col gsj_rmw
 HEADERS     = include/gs.h $(wildcard include/gs/*.h) src/gs_int.h src/gs_draw.h src/gsr_gen.h
-OBJ         = $(MODULES:%=$(BUILD)/obj/%.o) $(ASM:%=$(BUILD)/obj/%.o)
+OBJ         = $(MODULES:%=$(BUILD)/obj/%.o) $(ASM:%=$(BUILD)/obj/%.o) $(BUILD)/obj/gsf.o
+# (oogs#37) build/oogs-muldiv.lib: every module built with cl65 -muldiv (the NorthBridge's multiply and divide unit,
+# chipset revision 7), for a program built with it; gsf_md.s's fixed point on the unit in gsf.c's place. The
+# assembly is the same either way. oogs.lib never touches the unit.
+MD_OBJ      = $(MODULES:%=$(BUILD)/obj-muldiv/%.o) $(ASM:%=$(BUILD)/obj/%.o) $(BUILD)/obj-muldiv/gsf_md.o
 
-all: $(BUILD)/oogs.lib $(BUILD)/headers.ok
+all: $(BUILD)/oogs.lib $(BUILD)/oogs-muldiv.lib $(BUILD)/headers.ok
 
 # oodos at OODOS_PIN, by git archive from OODOS (a checkout; whatever is checked out there is untouched): its
 # oocc.sh, and its test rig for test-oo2.
@@ -65,14 +70,28 @@ $(BUILD)/oogs.lib: $(OBJ)
 	rm -f $@
 	$(AR65) r $@ $(OBJ)
 
+$(BUILD)/obj-muldiv/%.o: src/%.c $(HEADERS) $(BUILD)/oocc.txt
+	@mkdir -p $(@D)
+	@echo "cl65 -muldiv $<"; $(call cc,$<,$@,-muldiv $(LIBFLAGS))
+$(BUILD)/obj-muldiv/%.o: src/%.s $(BUILD)/oocc.txt
+	@mkdir -p $(@D)
+	@echo "cl65 $<"; $(call cc,$<,$@)
+$(BUILD)/oogs-muldiv.lib: $(MD_OBJ)
+	rm -f $@
+	$(AR65) r $@ $(MD_OBJ)
+
 # Each public header compiles alone, so a program may include any of them first.
 $(BUILD)/headers.ok: $(HEADERS) $(BUILD)/oocc.txt
 	@mkdir -p $(BUILD)/hdr
 	@set -e; for h in gs.h gs/gsl.h gs/gsp.h gs/gsn.h gs/gsr.h gs/gsj.h gs/gsa.h; do printf '#include <%s>\nint main(void) { return 0; }\n' $$h > $(BUILD)/hdr/t.c; \
 	    $(call cc,$(BUILD)/hdr/t.c,$(BUILD)/hdr/t.o); done
+	@printf '#include <gs/gsf.h>\nint main(void) { return 0; }\n' > $(BUILD)/hdr/t.c; \
+	    $(call cc,$(BUILD)/hdr/t.c,$(BUILD)/hdr/t.o)
 	@touch $@
 
-# The tests (test/README.md): on oodos's rig at OODOS_PIN, given this tree (OOGS_SRC) and this oocc (OOGS_OOCC).
+# The tests (test/README.md): on oodos's rig at OODOS_PIN, given this tree (OOGS_SRC) and this oocc (OOGS_OOCC);
+# both libraries, oogs.lib and oogs-muldiv.lib (gs_fixed's programs link each).
+test-oo2: $(BUILD)/oogs-muldiv.lib
 test-oo2: $(BUILD)/oogs.lib
 	@test -n "$(OOE_6502_BUILD)" || { echo "test-oo2: OOE_6502_BUILD names no ooe-6502 build (test/README.md)" >&2; exit 1; }
 	$(RIG_ENV) cmake -S $(OODOS_SRC)/test/oo2 -B $(RIG_BUILD) -Dooe-6502_DIR=$(OOE_6502_BUILD) \
@@ -88,6 +107,7 @@ test-host: $(BUILD)/host/gsr_check $(BUILD)/host/gsa_check $(BUILD)/oogs.lib
 	$(BUILD)/host/gsr_check
 	$(BUILD)/host/gsa_check
 	sh test/host/segments.sh "$$(cat $(BUILD)/oocc.txt)" $(BUILD)/oogs.lib $(BUILD)/host/segments
+	sh test/host/segments.sh "$$(cat $(BUILD)/oocc.txt)" $(BUILD)/oogs-muldiv.lib $(BUILD)/host/segments-muldiv
 $(BUILD)/host/gsr_check: test/host/gsr_check.c src/gsr_ref.c src/gsr_gen.h include/gs.h include/gs/gsr.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -I include -I src -o $@ test/host/gsr_check.c src/gsr_ref.c
@@ -98,6 +118,8 @@ $(BUILD)/host/gsa_check: test/host/gsa_check.c src/gsa_rec.c include/gs.h includ
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -I include -iquote "$$(cat $(BUILD)/oocc.txt)/include/ooap" -o $@ \
 	    test/host/gsa_check.c src/gsa_rec.c
+
+test-host: $(BUILD)/oogs-muldiv.lib
 
 gate: all test-host test-oo2
 

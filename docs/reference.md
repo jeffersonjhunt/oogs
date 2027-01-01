@@ -17,17 +17,31 @@ the same of each call, beside its declaration; where the two differ, that is a f
 - [Surfaces: gss_](#surfaces-gss_)
 - [Transfers: gst_](#transfers-gst_)
 - [Input and timing: gsi_](#input-and-timing-gsi_)
+- [Fixed point: gsf_](#fixed-point-gsf_)
 - [Which calls a job may make](#which-calls-a-job-may-make)
 - [What today's OODOS sets the limits of](#what-todays-oodos-sets-the-limits-of)
 
 ## Building a program with GS
 
-GS needs OOCC 1.15.0 or later (its scalers' lock is a C11 mutex, `<threads.h>`), and OODOS 2.12 or later (screen
-modes) on the OO-2; jobs run on more than one CPU from OODOS 2.17 (threads):
+GS needs OOCC 1.17.0 or later (its scalers' lock is a C11 mutex, `<threads.h>`; `-muldiv` and `<ooap.h>` are
+1.17.0's), and OODOS 2.12 or later (screen modes) on the OO-2; jobs run on more than one CPU from OODOS 2.17
+(threads):
 
 ```
 cl65 -t oodos -O -I <oogs>/include -o GAME.816 game.c <oogs>/build/oogs.lib
 ```
+
+A program built with OOCC's `-muldiv` (the NorthBridge's multiply and divide unit, chipset revision 7: OOCC's
+`doc/guide/cc65.md`) links `oogs-muldiv.lib`, GS built the same way, in its place:
+
+```
+cl65 -t oodos -O -muldiv -I <oogs>/include -o GAME.816 game.c <oogs>/build/oogs-muldiv.lib
+```
+
+Its calls are `oogs.lib`'s and give the same answers; its multiplies and divides are on the unit, `gsf_`'s
+([below](#fixed-point-gsf_)) among them. It forces in OOCC's `__oocc_muldiv`, so it links only with `-muldiv`, and
+such a program stops at its start on an older chipset with OOCC's message. A program built without `-muldiv` links
+`oogs.lib`, which never touches the unit.
 
 `-t oodos` is OOCC's LARGE model, the one OODOS's programs use; GS is built in it and links into no other. GS's code is
 in the `LIBCODE2` segment, the second library bank, so it takes nothing from the bank the program's own `CODE` fills nor
@@ -377,6 +391,37 @@ caught up: the next is due a whole frame after it. Wolfenstein 3D runs at 70, DO
 
 `unsigned gsi_sleep(unsigned ms)`: `TM_SLEEP`.
 
+## Fixed point: gsf_
+
+`gs/gsf.h` (oogs issue 37): 16.16 numbers, multiplied and divided, for any game that keeps its positions, speeds and
+angles so. Complete alone: it needs no `gs_init` and none of GS's state, and a program may include `<gs/gsf.h>` alone.
+Both calls are job-safe.
+
+A `gsf_t` is an `int32_t` holding the value times 65,536: `GSF_ONE` is 1.0, `GSF_MAX` and `GSF_MIN` the ends of the
+range. Adding, subtracting and comparing are C's own.
+
+**The answers are id Software's FixedMul's and FixedDiv's** (DOOM's source, `m_fixed.c`), bit for bit, so a game
+ported from it, or written the same way, gets the same numbers:
+
+`gsf_t gsf_mul(gsf_t a, gsf_t b)`: the 64-bit product shifted right 16 places, its low 32 bits. The shift rounds
+toward minus infinity, not toward 0 (`gsf_mul(-1, 1)` is -1), and a product past the range wraps.
+
+`gsf_t gsf_div(gsf_t a, gsf_t b)`: `a * 65536 / b`, toward 0, with id's clamp first: when `|a| >> 14 >= |b|` (the
+quotient 16,384 or more, or `b` 0), `GSF_MIN` if `a` and `b` have opposite signs (`a ^ b` negative), else `GSF_MAX`.
+`|GSF_MIN|` is taken as id's C takes it, as itself, a negative number: `b = GSF_MIN` always clamps, and `a = GSF_MIN`
+never does by that test. Where id's FixedDiv then has no answer (`a = GSF_MIN` with `|b|` below 65,536, `b` 0
+among them, or `b` -65,536: the quotient outside 32 bits; DOOM stops there, "FixedDiv: divide by zero"), `gsf_div`
+gives the clamp's answer. (With `b` 65,536 the quotient is `GSF_MIN`, the clamp's answer too.)
+
+| | `oogs.lib` | `oogs-muldiv.lib` |
+|---|---|---|
+| How | OOCC's runtime helpers: four 16-bit products for `gsf_mul`; for `gsf_div`, 32-bit divides below a divisor of 65,536 and the 64-bit divide above | the NorthBridge's unit at 32 bits: one unsigned product or divide, the signs in software, with interrupts off from the first operand to the result |
+| Runs on | any OO-2 | chipset revision 7 and later (kit `oo2/0.17`) |
+| Cycles a call, measured | about 1,560 for `gsf_mul`, about 2,900 for `gsf_div` | about 60 and 180 |
+
+The cycles are the emulated OO-2's, over seeded operands of every size, less an empty call's (`test_gs_fixed`'s
+measurement, `OODOS_MEASURE=1`): reported, not promised.
+
 ## Which calls a job may make
 
 A program with threads (its own, or `gsj_`'s workers: [jobs.md](jobs.md)) calls GS from them only where a call is
@@ -389,6 +434,7 @@ into a surface the main thread locked; the main thread uploads, flips and waits.
 | `gsr_cols_at` | job-safe: no surface locked, no field of the set written but its scalers' (each made under one lock) |
 | `gsr_col_ref`, `gsr_run_ref` | job-safe: plain C on what it is given |
 | `gst_copy` | job-safe: a copy in the program's memory |
+| `gsf_mul`, `gsf_div` | job-safe: they keep nothing; in `oogs-muldiv.lib` each use of the unit is its CPU's own, with interrupts off |
 | `gss_addr` | job-safe for a surface the main thread holds locked |
 | `gsj_cpus`, `gsj_done` | job-safe: they read bytes |
 | `gsj_open`, `gsj_close`, `gsj_begin`, `gsj_add`, `gsj_go`, `gsj_wait` | main thread (one batch out at a time, the main thread's) |

@@ -68,6 +68,21 @@ when asked, and prints the machine's times and the memory the scalers take, chec
 OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-ooe-<ci/ooe-6502.pin's first 12>-build/test_gs_render
 ```
 
+The fixed point (oogs issue 37) is [oo2/test_fixed.cpp](oo2/test_fixed.cpp) with `GSF.816`
+([oo2/progs/gsf.c](oo2/progs/gsf.c)) linked with `oogs.lib` on the rig's kit, and `GSFM.816`, the same built with
+`-muldiv` and linked with `oogs-muldiv.lib`, on kit `oo2/0.17`, the first with the NorthBridge's unit. Both take the
+pairs of [oo2/progs/gsf_cases.h](oo2/progs/gsf_cases.h), which the test makes the same way: every pair of its edges
+(0, the ones, the 16-bit lines, the clamp's lines, the range's ends, each negated), then seeded pairs (`OODOS_SEED`
+picks another seed; a quarter of them on the clamp's line), 8 rounds of 1,024, the program holding after each round
+until the test has read its arrays and written its go byte. Each answer is checked against id's FixedMul and FixedDiv
+computed in the test in 64-bit arithmetic. Its measurement, each call's cycles in each build, runs only when asked:
+
+```
+OODOS_MEASURE=1 build/oodos-<OODOS_PIN>-ooe-<ci/ooe-6502.pin's first 12>-build/test_gs_fixed
+```
+
+`make test-host`'s segment check ([host/segments.sh](host/segments.sh), below) reads both libraries.
+
 G1's jobs are [oo2/test_jobs.cpp](oo2/test_jobs.cpp) with `GSJ.816` ([oo2/progs/gsj.c](oo2/progs/gsj.c), the
 sample) on kit `oo2/0.16`, the dual-816 card, with CPU 1 on and off: the oocs wiki's "OODOS threads and OOGS jobs",
 tests 16 to 20. Where a thread must be held, it spins in its own code on a byte the test writes through the
