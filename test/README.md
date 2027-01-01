@@ -17,7 +17,8 @@ Each test waits for OOGS's card alone: the rig's own cards are not built (the ri
 `CARDS gs_card`, in [oo2/tests.cmake](oo2/tests.cmake)), and the rig is configured with `OODOS_CPMTOOLS=here`, so
 nothing here needs Docker.
 
-`make test-oo2` builds `build/oogs.lib` (by oocc at `OOCC_PIN` unless `OOCC` names another), takes oodos at
+`make test-oo2` builds `build/oogs.lib` and `build/oogs-muldiv.lib` (by oocc at `OOCC_PIN` unless `OOCC` names
+another), takes oodos at
 `OODOS_PIN` by `git archive` from `OODOS` (nothing there changes), and builds the rig with
 [oo2/tests.cmake](oo2/tests.cmake): `GST.816`, the test program ([oo2/progs/gst.c](oo2/progs/gst.c)), linked with
 the library by the same oocc, on a card with OODOS's shell; then runs `gs_` tests (`ONLY`, ctest's `-R`, picks
