@@ -27,10 +27,12 @@ namespace
     const std::string GS_CARD = OOGS_CARD;
     const std::string OLD_CARD = OOGS_OLDCARD, OLD_KIT = OOGS_OLD_KIT;
     // The OO-AP's block (module 5) and its protocol registers (oodos's test_oo2_ooap's).
-    constexpr uint32_t OOAP = 0xF85000, DP_FWVER = 0x08A, DP_FEATURES = 0x098;
+    constexpr uint32_t OOAP = 0xF85000, DP_FWVER = 0x08A, DP_FEATURES = 0x098, CONTROL = 0x03;
+    constexpr uint8_t MODULE = 5;
     // gs.h's caps and errors; the card's statuses (the host contract's, and the device protocol's).
     constexpr long GSC_OOAP = 0x0400, GSC2_APJOB = 0x0002;
-    constexpr long GSERR_BADARG = 2, GSERR_UNSUPP = 0x17, GSERR_NODEV = 0x18, GSERR_INIT = 0x81, GSERR_STATE = 0x82;
+    constexpr long GSERR_BADARG = 2, GSERR_IO = 9, GSERR_UNSUPP = 0x17, GSERR_NODEV = 0x18, GSERR_INIT = 0x81,
+                   GSERR_STATE = 0x82;
     constexpr long E_NOUCODE = 0x45, DP_E_HANDLE = 3, DP_E_DATA = 6, UR_CRC = 5, NONE = 0xFFFF;
     constexpr long APF_CARD = 1, APF_HELD = 2, APF_MINE = 4;
     constexpr unsigned BIG = 8192;
@@ -76,8 +78,8 @@ namespace
         void closed()
         {
             const bool got = run_until(*this, [&] {
-                return out.find("gsa: closed\r\n") != std::string::npos || out.find(": ended by") != std::string::npos ||
-                       out.find("GSA: exit code") != std::string::npos;
+                return out.find("gsa: closed\r\n") != std::string::npos ||
+                       out.find(": ended by") != std::string::npos || out.find("GSA: exit code") != std::string::npos;
             }, 600000);
             if (!got || out.find("gsa: closed\r\n") == std::string::npos)
                 std::printf("  no \"gsa: closed\" in:\n%s\n", out.c_str());
@@ -302,6 +304,34 @@ TEST(gsa_close_and_gs_shutdown_give_the_card_back_but_not_one_the_program_holds)
     m.rig.poke_physical(a.at("go"), 3);
     m.closed();
     CHECK(m.value("held 4") == APF_CARD);
+}
+
+// (oogs pull request 39's review) A card that stops answering: held through the test API (its CONTROL's RUN cleared,
+// the model's overlay job halted between microcycles, no REPLY) before a batch is sent, gsa_wait returns GS_E_IO once
+// OODOS's wait for the batch runs out (the kernel's 10 s, the emulated machine's), not polling for ever. Then the card
+// is let go and GSA ends.
+TEST(gsa_wait_on_a_card_that_stops_answering_returns_gs_e_io)
+{
+    Ap m;
+    command(m, "GSA wedge");
+    const auto a = [&] {
+        REQUIRE(run_until(m, [&] { return !addresses(m.out, "GSA").empty(); }, 60000));
+        return addresses(m.out, "GSA");
+    }();
+    REQUIRE(m.stage_is(a, 1));
+    ooe::emu::DpCard *card = m.rig.dp_card(MODULE);
+    REQUIRE(card != nullptr);
+    card->write(CONTROL, 0x00);                             // RUN clear: the card holds its answer
+    m.rig.poke_physical(a.at("go"), 1);
+    const bool back = run_until(m, [&] { return m.rig.peek_physical(a.at("stage")) == 2; }, 120000);
+    if (!back)
+        std::printf("  gsa_wait never returned; GSA said:\n%s\n", m.out.c_str());
+    card->write(CONTROL, 0x02);                             // let go: RUN again
+    REQUIRE(back);
+    REQUIRE(m.said("wedge wait"));
+    CHECK(m.value("wedge wait") == GSERR_IO);
+    m.rig.poke_physical(a.at("go"), 2);
+    m.closed();
 }
 
 // The refusals: GS's own before OODOS is asked, and a job the card refuses (a handle that doesn't exist) not an

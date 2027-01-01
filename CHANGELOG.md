@@ -10,7 +10,9 @@
     an overlay by its name from the program's own folder, its bundle (`PROC_PATH`'s); `gsa_pack`, the card's 44-byte
     JOB record from named fields; and batches, `gsa_run`, `gsa_go`, `gsa_done` and `gsa_wait`, the one batch that is
     out kept by GS so its results are never lost when the next is sent (OODOS drops them then). `gsa_pack` is
-    job-safe; every other `gsa_` call is the main thread's.
+    job-safe; every other `gsa_` call is the main thread's. A wait for the batch out is OODOS's settle (one holder
+    call that isn't a job's, `ooap_free(0)`, then a poll), 10 s at most: a card that stops answering gives `GS_E_IO`,
+    never a poll for ever (the review of pull request 39).
   - **Caps:** `GSC2_APJOB` is set with an OO-AP OODOS drives and group `$15`'s interface 2. `GS_E_NOJOB` (`$1B`).
   - **Tests:** `gs_ap` (test/oo2/test_ap.cpp, `GSA.APP` with ooap's example overlay, on the kit with the OO-AP fitted,
     and OODOS 2.16's card), the R14-7 check of `ap_fw` and `ap_features` with a card fitted among them; and

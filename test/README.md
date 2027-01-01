@@ -97,7 +97,9 @@ OODOS 2.16's card with the card fitted (`GSA.816` added to it) and with no card;
 VADDs and its read; the example overlay loaded from the bundle by its name, and `BAD.MC` refused with the card's
 status and reason; two batches sent without waiting, each with its own results; `gsa_done` then `gsa_wait`; the card
 given back by `gsa_close` and `gs_shutdown` but not when the program holds it itself (GSA holds on a byte the test
-writes while the test reads the kernel's holder, `ap_own`); and the refusals. [host/gsa_check.c](host/gsa_check.c)
+writes while the test reads the kernel's holder, `ap_own`); `gsa_wait` on a card held from answering (its `CONTROL`'s
+`RUN` cleared through the test API) returning `GS_E_IO` once OODOS's 10 s of the emulated machine run out; and the
+refusals. [host/gsa_check.c](host/gsa_check.c)
 (in `make test-host`) builds `src/gsa_rec.c` with the host's C compiler and checks every field of `gsa_pack`'s record
 against the host contract's offsets, by the names in oocc's vendored `<ooap/ooap.h>`.
 

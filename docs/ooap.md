@@ -61,8 +61,11 @@ unsigned gsa_wait(struct gsa_batch *b);      /* until finished */
   exception, or the card's refusal), the elements done, the first exception's element (`OOAP_JR_NONE`, `$FFFF`, for
   none), and which record they are from. A job the card refuses is not an error: the call returns 0 and the status
   says why.
-- **`gsa_wait` asks again and again.** OODOS has no wait for a job sent that sleeps: `gsa_wait` polls, and gives the
-  CPU to other programs between polls (`PROC_YIELD`). A frame loop that does its CPU work first, as below, waits little.
+- **`gsa_wait` waits in OODOS.** If a poll finds the batch still running, GS makes one holder call that isn't a job's
+  (`ooap_free(0)`, which OODOS refuses and which changes nothing): OODOS settles the running batch before any such
+  call, waiting 10 s at most and giving the CPU to other programs meanwhile, and the next poll takes its results. A
+  card that stops answering gives `GS_E_IO`, never a wait for ever (the review of oogs pull request 39). A frame loop
+  that does its CPU work first, as below, waits little.
 
 ## A frame with the card and both CPUs
 

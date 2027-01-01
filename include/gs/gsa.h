@@ -138,9 +138,10 @@ unsigned gsa_go(struct gsa_batch *b);
  * finished: 1. Its results are written once: gsa_wait, or gsa_done again, gives the same. */
 unsigned gsa_done(struct gsa_batch *b);
 
-/* Until b has finished, then 0 and its results in *b, or the error its poll ended with (GS_E_IO). The wait asks the
- * card again and again, giving the CPU to other programs between (PROC_YIELD): OODOS has no wait for a job sent
- * that sleeps. A batch not out: back at once with what its last send or wait ended with, its results as they were. */
+/* Until b has finished, then 0 and its results in *b, or GS_E_IO when the card stops answering: OODOS waits 10 s at
+ * most for a batch, giving the CPU to other programs meanwhile. The same wait is in every call that waits for the
+ * batch that is out (gsa_run, gsa_go, gsa_load, gsa_close, gs_shutdown). A batch not out: back at once with what its
+ * last send or wait ended with, its results as they were. */
 unsigned gsa_wait(struct gsa_batch *b);
 
 #endif

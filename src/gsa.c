@@ -9,7 +9,6 @@
 #include <ooap.h>
 #include "gs_int.h"
 
-#define GS__PROC_YIELD 0x0408u
 #define GS__PROC_PATH  0x040Fu
 #define GS__APF_MINE   0x0004u
 #define GS__PATH       256u
@@ -64,11 +63,16 @@ static unsigned poll_out(void)
     return 1;
 }
 
-/* The batch that is out, waited for. */
+/* The batch that is out, waited for. OODOS's poll has no time limit, so a wait isn't polls: a batch still running is
+ * settled by one holder call that isn't AP_JOB's or AP_BATCH's (the guide, chapter 3, AP_JOB: "any call but a poll"
+ * waits for it first; ooap.s's ap_call runs ap_settle for every call from AP_ALLOC but those two), here AP_FREE of
+ * handle 0, which then refuses (E_BADARG) and changes nothing. ap_settle waits AP_SECS (10 s) at most, giving the CPU
+ * up meanwhile, and keeps the results for the poll, or on a card that stops answering the status DP_TIMEOUT and the
+ * error E_IO; the poll after it takes them. */
 static void drain(void)
 {
     while (out && !poll_out())
-        oodos_call(GS__PROC_YIELD, 0);
+        ooap_free(0);
 }
 
 static void shut(void)

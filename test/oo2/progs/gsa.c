@@ -21,6 +21,9 @@
  *                gs_shutdown with the card the program's own (ooap_open before gsa_open); then ooap_close
  *   GSA checks   the refusals: gsa_open before gs_init, calls before gsa_open, n 0 and 17, a batch's len wrong,
  *                gsa_close twice; and a job naming a handle that doesn't exist (the call 0, the card's status)
+ *   GSA wedge    (oogs pull request 39's review) stage 1: the test holds the card from answering (its CONTROL's RUN
+ *                cleared); an IADD over 40000 sent by gsa_go, then gsa_wait: its answer ("wedge wait"); stage 2: the
+ *                test lets the card go; then closed
  *
  * No printf: numbers by hand.
  *
@@ -33,6 +36,7 @@
 #define IADD    0x81u           /* the example overlay's */
 #define W4      (OOAP_JW_4 << OOAP_JW_A | OOAP_JW_4 << OOAP_JW_B | OOAP_JW_4 << OOAP_JW_D)
 #define BIG     8192u           /* an overlay's job long enough to be out while GSA goes on */
+#define WEDGE   40000u          /* GSA wedge's job */
 
 static void putc_(char c)
 {
@@ -397,6 +401,30 @@ static void close_(void)
     say("closed");
 }
 
+static void wedge(void)
+{
+    struct gsa_job j;
+    struct gsa_batch b;
+    unsigned h;
+
+    puts_("GSA: at stage=");
+    puth((unsigned long)&stage);
+    puts_(" go=");
+    puth((unsigned long)&go);
+    puts_("\r\n");
+    start();
+    check("alloc", ooap_alloc(3ul * WEDGE * 4u, &h));
+    check("load", gsa_load("EXAMPLE.MC", 0));
+    job(&j, IADD, WEDGE, h, 0, WEDGE, 2ul * WEDGE);
+    check("pack", gsa_pack(&j, &recs[0]));
+    batch_of(&b, recs, 1);
+    hold(1);                                    /* the card held from answering */
+    check("go", gsa_go(&b));
+    sayn("wedge wait", gsa_wait(&b));
+    hold(2);                                    /* the card let go */
+    closed();
+}
+
 static void checks(void)
 {
     struct gsa_job j;
@@ -451,6 +479,8 @@ int main(int argc, char **argv)
         close_();
     else if (same(w, "checks"))
         checks();
+    else if (same(w, "wedge"))
+        wedge();
     else
         say("what?");
     return 0;
