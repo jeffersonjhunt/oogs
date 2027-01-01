@@ -2,11 +2,12 @@
 
 This repository can run its gate as a job on the fleet's Actions runner: `sh ci/check.sh` on a fresh clone of
 the dispatched commit, in the builder image this folder's Dockerfile describes, under the build host's gate lock.
-The files were written by the sdlc skill's `forge.py gate init` (gate scaffold 2).
+The workflow and its test are the sdlc skill's `forge.py gate init`'s, now gate scaffold 4 (the workflow's first
+line says which).
 
-**`AGENTS.md` names a run here as this repository's gate of record** (oogs issue 24), with the same command on the
-fleet's gate tool or at a desk as the fallback. "Moving the gate of record", below, is how that was done and how
-it is undone.
+**`AGENTS.md` names a run here as this repository's gate of record** (oogs issue 24). There is no fallback gate:
+the same command at a desk is a quick check, not the gate. "Moving the gate of record", below, is how that was done
+and how it is undone.
 
 Addresses and names are not written here: they are "the registry" and "the build host", and the fleet's
 environment sheet has the values.
@@ -136,8 +137,8 @@ for it, by that text, before the first run and before a pull request that moves 
      the packages from Debian's snapshot archive; a host that does not reach the archive fails the build.
    - Then the `gate` job: `gate: <sha> checked out`, the command's output, `gate: exit <n>`, and in the last
      step `commit status '<state>' posted`.
-   - A run can wait many minutes for the host's lock (one gate at a time on a build host). When the wait runs
-     out, nothing was run and there is no mark: start it again.
+   - A run can wait many minutes for the host's lock (held shared beside one other job; a quiet run holds it
+     alone). When the wait runs out, nothing was run and there is no mark: start it again.
 5. **Start it once more on the same commit:** `the registry has ci/oogs-builder:<tag> ... nothing is built`,
    and the `build` step is skipped. Any later change to the Dockerfile, a comment too, makes a new tag and one
    build.
