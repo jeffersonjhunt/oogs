@@ -72,8 +72,9 @@ OOGS is part of the One Off Computer System. The rules for every OOCS repository
       forge.py gate wait oogs RUN --limit 1500     # 0 passed, 1 ended and did not pass, 4 still going: wait again
 
   `--args` is what follows `sh ci/check.sh` in the job. **With no `--args`, the whole gate, which is what these
-  get:** a change to the library (anything in the Makefile's `MODULES` or `ASM`, `src/gsr_ref.c` included, and its
-  headers), a move of any pin (`OODOS_PIN`, `OOCC_PIN`, `ci/ooe-6502.pin`), and a change to the gate's own files
+  get:** a change to the library (anything in the Makefile's `MODULES` or `ASM`, `src/gsr_ref.c` included, `src/gsf.c`
+  and `src/gsf_md.s`, which the Makefile names apart, and its headers), a move of any pin (`OODOS_PIN`, `OOCC_PIN`,
+  `ci/ooe-6502.pin`), and a change to the gate's own files
   (`ci/check.sh`, the Makefile, the workflow, `tools/builder/Dockerfile`); when unsure, no `--args`. Otherwise
   name the parts the change touches: `test-oo2` for a change to the tests on the OO-2 alone (`test/oo2/`),
   `test-host` for one to the host checks alone (`test/host/`). The mark `gate` on the commit, with the arguments
